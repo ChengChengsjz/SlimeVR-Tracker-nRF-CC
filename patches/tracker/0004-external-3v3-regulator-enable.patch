@@ -1,0 +1,61 @@
+diff --git a/boards/nordic/promicro_uf2/board.c b/boards/nordic/promicro_uf2/board.c
+index c750595..6bdebd9 100644
+--- a/boards/nordic/promicro_uf2/board.c
++++ b/boards/nordic/promicro_uf2/board.c
+@@ -7,6 +7,7 @@
+ #include <zephyr/init.h>
+ #include <hal/nrf_gpio.h>
+ #include <zephyr/devicetree.h>
++#include <hal/nrf_power.h>
+ 
+ #define ZEPHYR_USER_NODE DT_PATH(zephyr_user)
+ 
+@@ -36,13 +37,30 @@ static int board_promicro_init(void)
+ 		nrf_gpio_pin_clear(NRF_GPIO_PIN_MAP(GND_GPIO_PORT_NUM, GND_GPIO_PIN));
+ 	#endif
+ 
+-	/* pull down on P0.13, disables external 3V3 regulator
++	/* External 3V3 regulator enable (declared via external-3v3-en-gpios).
++	 * Upstream pulls P0.13 low, which turns the external regulator OFF: fine when USB
++	 * VBUS supplies 3V3, but on battery the sensor rail stays dead (SPI reads all 0x00).
++	 * Drive EN hard when VBUS is absent; keep the old pull-down when VBUS is present.
++	 * Boards without the property keep the original behaviour.
+ 	 */
+-	nrf_gpio_cfg(NRF_GPIO_PIN_MAP(0, 13), NRF_GPIO_PIN_DIR_INPUT, NRF_GPIO_PIN_INPUT_DISCONNECT, NRF_GPIO_PIN_PULLDOWN, NRF_GPIO_PIN_S0S1, NRF_GPIO_PIN_NOSENSE);
+-	/* if external 3V3 regulator is needed, use PULLUP instead of PULLDOWN: nrf_gpio_cfg(NRF_GPIO_PIN_MAP(0, 13), NRF_GPIO_PIN_DIR_INPUT, NRF_GPIO_PIN_INPUT_DISCONNECT, NRF_GPIO_PIN_PULLUP, NRF_GPIO_PIN_S0S1, NRF_GPIO_PIN_NOSENSE);
+-	*/
++	#if DT_NODE_HAS_PROP(ZEPHYR_USER_NODE, external_3v3_en_gpios)
++		#define EXT_3V3_PIN  DT_GPIO_PIN(ZEPHYR_USER_NODE, external_3v3_en_gpios)
++		#define EXT_3V3_PORT DT_PROP(DT_GPIO_CTLR(ZEPHYR_USER_NODE, external_3v3_en_gpios), port)
++		#define EXT_3V3_MAP  NRF_GPIO_PIN_MAP(EXT_3V3_PORT, EXT_3V3_PIN)
++		nrf_gpio_cfg(EXT_3V3_MAP, NRF_GPIO_PIN_DIR_INPUT, NRF_GPIO_PIN_INPUT_DISCONNECT,
++		             NRF_GPIO_PIN_PULLDOWN, NRF_GPIO_PIN_S0S1, NRF_GPIO_PIN_NOSENSE);
++		if (!(nrf_power_usbregstatus_get(NRF_POWER) & NRF_POWER_USBREGSTATUS_VBUSDETECT_MASK))
++		{
++			nrf_gpio_cfg(EXT_3V3_MAP, NRF_GPIO_PIN_DIR_OUTPUT, NRF_GPIO_PIN_INPUT_DISCONNECT,
++			             NRF_GPIO_PIN_NOPULL, NRF_GPIO_PIN_S0S1, NRF_GPIO_PIN_NOSENSE);
++			nrf_gpio_pin_set(EXT_3V3_MAP);
++		}
++	#else
++		nrf_gpio_cfg(NRF_GPIO_PIN_MAP(0, 13), NRF_GPIO_PIN_DIR_INPUT, NRF_GPIO_PIN_INPUT_DISCONNECT,
++		             NRF_GPIO_PIN_PULLDOWN, NRF_GPIO_PIN_S0S1, NRF_GPIO_PIN_NOSENSE);
++	#endif
+ 	return 0;
+ }
+ 
+ SYS_INIT(board_promicro_init, PRE_KERNEL_1,
+-	CONFIG_KERNEL_INIT_PRIORITY_DEFAULT);
+\ No newline at end of file
++	CONFIG_KERNEL_INIT_PRIORITY_DEFAULT);
+diff --git a/boards/nordic/promicro_uf2/promicro_uf2_stackedspi.dts b/boards/nordic/promicro_uf2/promicro_uf2_stackedspi.dts
+index 513d569..7ff6e35 100644
+--- a/boards/nordic/promicro_uf2/promicro_uf2_stackedspi.dts
++++ b/boards/nordic/promicro_uf2/promicro_uf2_stackedspi.dts
+@@ -43,6 +43,7 @@
+ 		int0-gpios = <&gpio0 2 0>;
+ 		clk-gpios = <&gpio1 11 GPIO_OPEN_DRAIN>;
+ 		vcc-gpios = <&gpio0 17 GPIO_OPEN_SOURCE>;
++		external-3v3-en-gpios = <&gpio0 13 GPIO_ACTIVE_HIGH>; // enables the external 3V3 regulator on battery
+ 		gnd-gpios = <&gpio0 20 GPIO_OPEN_DRAIN>;
+ 	};
+ };

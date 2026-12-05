@@ -1,0 +1,16 @@
+{
+    "recommendations": [
+        "nordic-semiconductor.nrf-connect-extension-pack",
+        "nordic-semiconductor.nrf-connect",
+        "nordic-semiconductor.nrf-devicetree",
+        "nordic-semiconductor.nrf-kconfig",
+        "nordic-semiconductor.nrf-terminal",
+        "ms-vscode.cpptools",
+        "ms-vscode.cpptools-extension-pack",
+        "ms-vscode.cmake-tools",
+        "trond-snekvik.kconfig-lang",
+        "EditorConfig.EditorConfig",
+        "ms-vscode.vscode-serial-monitor"
+    ],
+    "unwantedRecommendations": []
+}

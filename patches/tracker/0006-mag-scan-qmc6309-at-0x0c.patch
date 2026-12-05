@@ -1,0 +1,51 @@
+diff --git a/src/sensor/sensors.h b/src/sensor/sensors.h
+index 2dafbc5..7ec09b8 100644
+--- a/src/sensor/sensors.h
++++ b/src/sensor/sensors.h
+@@ -159,7 +159,7 @@ const sensor_mag_t *sensor_mags[] = {
+ 	&sensor_mag_none, // MMC5616
+ 	&sensor_mag_mmc5983ma
+ };
+-const int i2c_dev_mag_addr_count = 11;
++const int i2c_dev_mag_addr_count = 12;
+ const uint8_t i2c_dev_mag_addr[] = {
+ 	1,	0x0C,
+ 	1,	0x0D,
+@@ -171,7 +171,8 @@ const uint8_t i2c_dev_mag_addr[] = {
+ 	1,	0x1E,
+ 	1,	0x30,
+ 	1,	0x3C,
+-	1,	0x7C
++	1,	0x7C,
++	1,	0x0C // QMC6309 on this module answers at 0x0C
+ };
+ const uint8_t i2c_dev_mag_reg[] = {
+ 	2,	0x01, // AK09916/AK09940 first
+@@ -193,6 +194,7 @@ const uint8_t i2c_dev_mag_reg[] = {
+ 		0x2F,
+ 		0x39,
+ 	1,	0x00,
++	1,	0x00,
+ 	1,	0x00
+ };
+ const uint8_t i2c_dev_mag_id[] = {
+@@ -215,7 +217,8 @@ const uint8_t i2c_dev_mag_id[] = {
+ 	2,	0x0A,0x30, // reg 0x2F
+ 	2,	0x10,0x11, // reg 0x39
+ 	1,	0x80, // reg 0x00
+-	1,	0x90 // reg 0x00
++	1,	0x90, // reg 0x00
++	1,	0x90 // reg 0x00 (QMC6309 @ 0x0C)
+ };
+ const int i2c_dev_mag[] = {
+ 	MAG_AK09916, MAG_AK09940,
+@@ -237,7 +240,8 @@ const int i2c_dev_mag[] = {
+ 	MAG_MMC3630KJ, MAG_MMC5983MA,
+ 	MAG_MMC5633NJL, MAG_MMC5616WA,
+ 	MAG_QMC6310,
+-	MAG_QMC6309
++	MAG_QMC6309,
++	MAG_QMC6309 // duplicate for the 0x0C address group
+ };
+ 
+ int sensor_scan_imu(struct i2c_dt_spec *i2c_dev, uint8_t *i2c_dev_reg)

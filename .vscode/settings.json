@@ -1,0 +1,60 @@
+{
+    "files.exclude": {
+        "**/.west": true,
+        "**/__pycache__": true,
+        "build": false
+    },
+    "search.exclude": {
+        "**/.west": true,
+        "**/.git": true,
+        "**/nrf": true,
+        "**/zephyr": true,
+        "**/modules": true,
+        "**/nrfxlib": true,
+        "**/bootloader": true,
+        "**/tools": true,
+        "**/test": true,
+        "**/build": true,
+        "**/official_firmware": true,
+        "**/__pycache__": true,
+        "**/compile_commands.json": true,
+        "**/*.uf2": true,
+        "**/*.hex": true,
+        "**/*.bin": true
+    },
+    "search.useIgnoreFiles": false,
+    "files.watcherExclude": {
+        "**/.west/**": true,
+        "**/.git/objects/**": true,
+        "**/.git/subtree-cache/**": true,
+        "**/nrf/**": true,
+        "**/zephyr/**": true,
+        "**/modules/**": true,
+        "**/nrfxlib/**": true,
+        "**/bootloader/**": true,
+        "**/tools/**": true,
+        "**/build/**": true,
+        "**/official_firmware/**": true,
+        "**/__pycache__/**": true
+    },
+    "files.associations": {
+        "*.dts": "devicetree",
+        "*.dtsi": "devicetree",
+        "*.overlay": "devicetree",
+        "*.keymap": "devicetree",
+        "Kconfig*": "kconfig",
+        "*.conf": "kconfig",
+        "*.yaml": "yaml",
+        "*.yml": "yaml",
+        "*.cmake": "cmake"
+    },
+    "files.eol": "\n",
+    "editor.rulers": [100],
+    "terminal.integrated.defaultProfile.windows": "PowerShell",
+    "cmake.configureOnOpen": false,
+    "cmake.configureOnEdit": false,
+    "C_Cpp.intelliSenseEngineFallback": "enabled",
+    "C_Cpp.default.cStandard": "c11",
+    "C_Cpp.default.cppStandard": "c++17",
+    "C_Cpp.default.intelliSenseMode": "windows-gcc-arm"
+}

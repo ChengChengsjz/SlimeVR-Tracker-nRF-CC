@@ -1,0 +1,102 @@
+diff --git a/src/sensor/sensor.c b/src/sensor/sensor.c
+index 3a566e3..8666903 100644
+--- a/src/sensor/sensor.c
++++ b/src/sensor/sensor.c
+@@ -31,8 +31,10 @@
+ 
+ #include "fusion/fusions.h"
+ #include "sensors.h"
++#include "mag/QMC6309.h"
+ 
+ #include "sensor.h"
++#include "system/watchdog.h"
+ 
+ #define SPI_OP SPI_MODE_CPOL | SPI_MODE_CPHA | SPI_WORD_SET(8)
+ 
+@@ -315,6 +317,8 @@ int sensor_scan(void)
+ 	if (mag_id < 0 && (sensor_imu_dev_reg & 0x80)) // SPI IMU
+ 	{
+ 		// IMU may support I2CM if the magnetometer is connected through the IMU
++		/* 冷启动时磁力计还没准备好，先等一会儿再打开 I2C 主控 */
++		k_msleep(500);
+ 		int err = sensor_imu->ext_setup(SENSOR_EXT_MODE_I2CM_PROXY, NULL, 0);
+ 		if (!err)
+ 		{
+@@ -328,7 +332,17 @@ int sensor_scan(void)
+ 				sensor_mag_dev.addr = 0x00; // reset magnetometer data
+ 				sensor_mag_dev_reg = 0xFF;
+ 			}
++			/* 磁力计挂在 IMU 的 I2C 主控后面，上电后需要一点时间才会应答；只扫一次时冷启动常读回 0x00，这里重试几次。 */
++			for (int attempt = 0; attempt < 6 && mag_id < 0; attempt++)
++			{
++				if (attempt > 0)
++				{
++					k_msleep(50);
++					sensor_mag_dev.addr = 0x00;
++					sensor_mag_dev_reg = 0xFF;
++				}
+ 			mag_id = sensor_scan_mag_ext(sensor_interface_ext_get(), &sensor_mag_dev.addr, &sensor_mag_dev_reg);
++			}
+ 			if (mag_id >= 0 && mag_id < (int)ARRAY_SIZE(sensor_mags) && sensor_mags[mag_id] != NULL && sensor_mags[mag_id] != &sensor_mag_none)
+ 			{
+ 				err = sensor_interface_register_sensor_mag_ext(sensor_mag_dev.addr, sensor_mags[mag_id]->ext_min_burst, sensor_mags[mag_id]->ext_burst);
+@@ -338,6 +352,8 @@ int sensor_scan(void)
+ 					mag_id = -1;
+ 					LOG_ERR("Failed to register magnetometer external interface");
+ 				}
++				/* QMC6309H 与 QMC6309 共用同一个驱动，靠地址区分：0x0C 是 H 版。 */
++				qmc_set_variant((sensor_mag_dev.addr & 0x7F) == 0x0C);
+ 			}
+ 		}
+ 	}
+@@ -382,6 +398,20 @@ int sensor_scan(void)
+ 	return 0;
+ }
+ 
++static struct k_work_delayable mag_rescan_work;
++
++static int mag_rescan_attempts;
++
++static void mag_rescan_handler(struct k_work *work)
++{
++	if (!mag_available && mag_rescan_attempts < 3)
++	{
++		mag_rescan_attempts++;
++		LOG_INF("Magnetometer still missing, rescan %d/3", mag_rescan_attempts);
++		sensor_request_scan(true);
++	}
++}
++
+ static bool main_running = false;
+ 
+ int sensor_request_scan(bool force)
+@@ -822,6 +852,15 @@ void sensor_loop(void)
+ 		set_status(SYS_STATUS_SENSOR_ERROR, true); // TODO: only handles general init error
+ 	else
+ 		main_ok = true;
++#if SENSOR_MAG_EXT_EXISTS
++	if (!err && !mag_available)
++	{
++		/* 冷启动时 EXT 磁力计扫描在 IMU 初始化之前，常常扫不到；
++		 * IMU 初始化完成后延迟补扫一次。 */
++		k_work_init_delayable(&mag_rescan_work, mag_rescan_handler);
++		k_work_reschedule(&mag_rescan_work, K_MSEC(mag_rescan_attempts == 0 ? 800 : (mag_rescan_attempts == 1 ? 3000 : 6000)));
++	}
++#endif
+ 	while (1)
+ 	{
+ 		int64_t time_begin = k_uptime_get();
+@@ -1175,6 +1214,8 @@ void sensor_loop(void)
+ 		if (main_suspended) // TODO:
+ 			k_thread_suspend(&sensor_thread_id);
+ 
++		/* 传感器线程是必须持续运行的路径：卡死时让看门狗复位并回退到 UF2 */
++		watchdog_feed();
+ 		main_running = true;
+ 	}
+ }
+@@ -1217,3 +1258,4 @@ void main_imu_restart(void)
+ 	if (main_ok) // only restart fusion if initialized
+ 		sensor_fusion->init(gyro_actual_time, accel_actual_time, mag_actual_time);
+ }
++

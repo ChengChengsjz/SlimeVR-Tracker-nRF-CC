@@ -1,0 +1,25 @@
+# ---- west 工作区 / SDK（不纳入版本管理，随 NCS 安装或 west update 生成）----
+/.west/
+/nrf/
+/zephyr/
+/modules/
+/nrfxlib/
+/bootloader/
+/tools/
+/test/
+
+# ---- west 管理的应用仓库（由 west init/update 检出，补丁负责修改）----
+/SlimeVR-Tracker-nRF/
+/SlimeVR-Tracker-nRF-Receiver/
+
+# ---- 官方参考 clone（scripts/update-official.ps1 维护）----
+/official_firmware/
+
+# ---- 编译输出 ----
+/build/
+
+# ---- 本地环境 ----
+/scripts/pyocd-venv/
+**/__pycache__/
+*.log
+*.bak

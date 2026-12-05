@@ -1,0 +1,26 @@
+diff --git a/src/console.c b/src/console.c
+index 3c2df18..c9231a6 100644
+--- a/src/console.c
++++ b/src/console.c
+@@ -23,6 +23,8 @@
+ #endif
+ #include <zephyr/drivers/gpio.h>
+ #include <zephyr/sys/base64.h>
++#include <zephyr/sys/reboot.h>
++#include <hal/nrf_power.h>
+ 
+ #include <ctype.h>
+ 
+@@ -677,7 +679,11 @@ static void console_thread(void)
+ 		else if (strcmp(argv[0], command_dfu) == 0)
+ 		{
+ #if ADAFRUIT_BOOTLOADER
+-			sys_request_system_dfu_uf2(false);
++			/* Set the UF2 magic and reset immediately: the deferred request is
++			 * processed by the power thread and never runs when the sensor or
++			 * main loop is wedged, which forces a physical reset. */
++			NRF_POWER->GPREGRET = 0x57; // DFU_MAGIC_UF2_RESET
++			sys_reboot(SYS_REBOOT_COLD);
+ #endif
+ #if NRF5_BOOTLOADER
+ 			gpio_pin_configure(gpio_dev, 19, GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW);
