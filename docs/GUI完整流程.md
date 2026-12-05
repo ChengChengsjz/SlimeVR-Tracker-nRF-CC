@@ -1,7 +1,7 @@
 # SlimeVR nRF 固件：GUI 完整流程（实测截图版）
 
 > 全部截图来自 2026-12-05 01:5x 的实际操作，窗口 2560×1440、VS Code 最大化、Profile `SlimeVR-nRF`。
-> 环境：`E:\Project\SlimeVR` · NCS v3.4.3 工具链 `PR-32277`。
+> 环境：`E:\Project\SlimeVR\!Firmware\SlimeVR-Tracker-nRF-CC` · NCS v3.4.3 工具链 `PR-32277`。
 
 ---
 
@@ -68,7 +68,7 @@
 产物：
 
 ```
-E:\Project\SlimeVR\build\receiver\
+E:\Project\SlimeVR\!Firmware\SlimeVR-Tracker-nRF-CC\!Firmware\SlimeVR-Tracker-nRF-CC\build\receiver\
         tracker-nrf-receiver\zephyr\zephyr.hex      ← 689 KB
 ```
 
@@ -88,7 +88,7 @@ E:\Project\SlimeVR\build\receiver\
 产物：
 
 ```
-E:\Project\SlimeVR\build\tracker\
+E:\Project\SlimeVR\!Firmware\SlimeVR-Tracker-nRF-CC\!Firmware\SlimeVR-Tracker-nRF-CC\build\tracker\
         tracker-nrf\zephyr\zephyr.uf2               ← 845 KB
 ```
 
