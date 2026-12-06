@@ -627,6 +627,29 @@ class App(tk.Tk):
                 return
             self._log_threadsafe("UF2 引导就绪: %s" % vol, "sys")
 
+            if not then_flash:
+                self._log_threadsafe(
+                    "注意：UF2 引导模式下设备只有 U 盘、没有串口，所以无法再用串口命令退出。",
+                    "sys")
+                self._log_threadsafe(
+                    "退出方式：① 刷入任意固件  ② 按复位键  ③ 等待引导超时自动重启。", "sys")
+                self._log_threadsafe("正在等待设备自动回到固件…", "sys")
+                t0 = time.time()
+                deadline = time.time() + 120
+                while time.time() < deadline:
+                    if not find_uf2_volume():
+                        while time.time() < deadline:
+                            if any(d[0] == port for d in list_devices()):
+                                self._log_threadsafe(
+                                    "设备已退出 DFU，串口 %s 恢复（用时 %.1f 秒）"
+                                    % (port, time.time() - t0), "sys")
+                                return
+                            time.sleep(0.3)
+                        break
+                    time.sleep(0.3)
+                self._log_threadsafe("等待超时；如果一直停在引导模式，按一下复位键即可。", "err")
+                return
+
             if then_flash and uf2:
                 self._log_threadsafe("写入 %s …" % os.path.basename(uf2), "sys")
                 dest = os.path.join(vol, "zephyr.uf2")
