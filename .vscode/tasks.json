@@ -106,7 +106,7 @@
                   {
                       "label":  "SlimeVR: 打开刷写工具",
                       "type":  "shell",
-                      "command":  "${workspaceFolder}/scripts/SlimeVRTool.exe",
+                      "command":  "${workspaceFolder}/../SlimeVR-nRF-Tool/SlimeVRTool.exe",
                       "options":  {
                                       "cwd":  "${workspaceFolder}"
                                   },
@@ -122,7 +122,7 @@
                   {
                       "label":  "SlimeVR: 列出串口设备",
                       "type":  "shell",
-                      "command":  "${workspaceFolder}/scripts/SlimeVRTool.exe",
+                      "command":  "${workspaceFolder}/../SlimeVR-nRF-Tool/SlimeVRTool.exe",
                       "args":  [
                                    "--list"
                                ],

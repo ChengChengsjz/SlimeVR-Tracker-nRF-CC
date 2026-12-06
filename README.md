@@ -35,7 +35,7 @@ SlimeVR-Tracker-nRF-CC/
 1. 用 VSCode 打开 `SlimeVR-Tracker-nRF-CC.code-workspace`
 2. `Ctrl+Shift+B` 运行 **「SlimeVR: 编译 Tracker (官方+补丁)」**
 3. 产物：`build\latest.uf2`（另存一份带时间戳的 `SlimeVR-Tracker-nRF_<时间>.uf2` 和 `latest.hex`）
-4. 运行 **「SlimeVR: 打开刷写工具」**（即 `scripts\SlimeVRTool.exe`），
+4. 运行 **「SlimeVR: 打开刷写工具」**（即 `..\SlimeVR-nRF-Tool\SlimeVRTool.exe`），
    在 GUI 里选择固件点「刷入所选固件」；它会自动通过串口发 `dfu` 让 Tracker 进 UF2 引导
 
 命令行等价：
@@ -44,8 +44,8 @@ SlimeVR-Tracker-nRF-CC/
 powershell -File scripts\build-official.ps1            # 增量编译
 powershell -File scripts\build-official.ps1 -Pristine  # 全量重编
 powershell -File scripts\update-official.ps1           # 拉官方最新 + 打补丁 + 编译
-scripts\SlimeVRTool.exe --list                  # 列出串口设备
-scripts\SlimeVRTool.exe --port COM30 info        # 命令行发指令（详见 scripts\README-SlimeVRTool.md）
+..\SlimeVR-nRF-Tool\SlimeVRTool.exe --list                  # 列出串口设备
+..\SlimeVR-nRF-Tool\SlimeVRTool.exe --port COM30 info        # 命令行发指令（详见 scripts\README-SlimeVRTool.md）
 ```
 
 ## 补丁集（patches/tracker）
@@ -79,7 +79,7 @@ scripts\SlimeVRTool.exe --port COM30 info        # 命令行发指令（详见 s
 MIT，见 `SlimeVR-Tracker-nRF/LICENSE-MIT`。
 ## 刷写（GUI 工具）
 
-编译完成后，双击 `scripts\SlimeVRTool.exe`：
+编译完成后，双击 `..\SlimeVR-nRF-Tool\SlimeVRTool.exe`：
 
 - 顶部按 VID/PID 自动区分 **Tracker**（`1209:7692`）/ **Receiver**（`1209:7690`），串口列表每秒刷新
 - 「设备命令」区提供常用指令按钮：`Info` / `包计数` / `四元数` / `自检` / `硬件诊断` / `引脚自检` / `重启` / `进入 DFU` 等
@@ -102,4 +102,4 @@ build/
 └─ .work/                              west 构建树（不要手动清理，除非要全量重编）
 `
 
-scripts\SlimeVRTool.exe 默认就刷 build\latest.uf2。
+..\SlimeVR-nRF-Tool\SlimeVRTool.exe 默认就刷 build\latest.uf2。
