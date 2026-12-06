@@ -13,7 +13,8 @@ SlimeVR-Tracker-nRF-CC/
 ├─ patches/tracker/         补丁集（按文件名顺序应用）
 ├─ scripts/                 构建 / 打补丁 / 刷写 / 串口脚本
 ├─ docs/                    编译环境、目录结构、GUI 流程、fork EXT 规范等
-├─ build/                   编译输出（git 忽略）
+├─ build/                   编译输出（git 忽略）：latest.uf2 / latest.hex / 带时间戳的 uf2 / build-info.txt
+│  └─ .work/               west/CMake 构建树（缓存与目标文件，体积大）
 ├─ .vscode/                 VSCode 任务与设置
 ├─ SlimeVR-Tracker-nRF-CC.code-workspace
 ├─ nrf/ zephyr/ modules/ nrfxlib/ bootloader/ tools/ test/   NCS SDK（west 管理，git 忽略）
@@ -33,7 +34,7 @@ SlimeVR-Tracker-nRF-CC/
 
 1. 用 VSCode 打开 `SlimeVR-Tracker-nRF-CC.code-workspace`
 2. `Ctrl+Shift+B` 运行 **「SlimeVR: 编译 Tracker (官方+补丁)」**
-3. 产物：`build/official/zephyr/zephyr.uf2`
+3. 产物：`build\latest.uf2`（另存一份带时间戳的 `SlimeVR-Tracker-nRF_<时间>.uf2` 和 `latest.hex`）
 4. 让 Tracker 进入 UF2 引导（串口发 `dfu` / 双击复位），运行 **「SlimeVR: 刷入 Tracker (UF2)」**
 
 命令行等价：
@@ -88,3 +89,18 @@ MIT，见 `SlimeVR-Tracker-nRF/LICENSE-MIT`。
 
 它会自动找到 uild 下最新的 zephyr.uf2，必要时通过串口发 dfu 让 Tracker 进入 UF2 引导，
 再写入 NICENANO 盘并等待重启，适合连续刷多块板。
+## 构建输出目录
+
+west 需要一个完整的 CMake 构建树（缓存、目标文件、sysbuild 中间产物），这个树放在 uild\.work\。
+uild\ 根目录只放最终产物，方便直接拿去刷写：
+
+`
+build/
+├─ latest.uf2                          最新编译的 Tracker 固件
+├─ latest.hex                          对应 hex（调试/量产可用）
+├─ SlimeVR-Tracker-nRF_YYYYMMDD-HHmm.uf2   带时间戳的历史版本
+├─ build-info.txt                      board / 编译时间 / 官方提交号
+└─ .work/                              west 构建树（不要手动清理，除非要全量重编）
+`
+
+scripts\flash-menu.cmd 默认就刷 uild\latest.uf2。

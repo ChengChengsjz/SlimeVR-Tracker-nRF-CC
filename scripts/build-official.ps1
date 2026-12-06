@@ -3,13 +3,16 @@
 )
 
 # 编译 SlimeVR Tracker（官方代码 + patches\tracker 补丁）
-# SlimeVR-Tracker-nRF-CC 根目录 = west 工作区根目录
+# 目录约定：
+#   build\.work\    west/CMake 的构建树（缓存、目标文件，体积大，不是固件）
+#   build\          只放最终产物：latest.uf2 / latest.hex / 带时间戳的 uf2 / build-info.txt
 $ErrorActionPreference = 'Stop'
 
 $CC         = Split-Path $PSScriptRoot -Parent
 $APP        = Join-Path $CC 'SlimeVR-Tracker-nRF'
 $PATCH_DIR  = Join-Path $CC 'patches\tracker'
-$BUILD_DIR  = Join-Path $CC 'build\official'
+$OUT_DIR    = Join-Path $CC 'build'
+$WORK_DIR   = Join-Path $OUT_DIR '.work'
 $TOOLCHAIN  = 'C:\ncs\toolchains\c1a76fddb2'                    # NCS v3.1.1
 $BOARD      = 'promicro_uf2/nrf52840/stackedspi'
 
@@ -22,28 +25,51 @@ if (-not (Test-Path $NRFUTIL)) {
 }
 
 if (-not (Test-Path $APP)) { throw "找不到应用仓库: $APP" }
+New-Item -ItemType Directory -Force -Path $OUT_DIR, $WORK_DIR | Out-Null
 
 # 构建前确保补丁已应用（无法应用时直接失败，避免静默产出未打补丁的固件）
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'apply-patches.ps1') `
     -RepoDir $APP -PatchDir $PATCH_DIR
 if ($LASTEXITCODE -ne 0) { throw '补丁应用失败，构建中止' }
 
-$westArgs = @('build', '--board', $BOARD, '--build-dir', $BUILD_DIR)
+$westArgs = @('build', '--board', $BOARD, '--build-dir', $WORK_DIR)
 if ($Pristine) { $westArgs += '--pristine=always' }
 $westArgs += 'SlimeVR-Tracker-nRF'
 $westArgs += '--'
 $westArgs += "-DBOARD_ROOT=$APP"
 $westArgs += '-DCMAKE_EXPORT_COMPILE_COMMANDS=OFF'
 
-Write-Host "[build] source = $APP"   -ForegroundColor Cyan
-Write-Host "[build] build  = $BUILD_DIR" -ForegroundColor Cyan
-Write-Host "[build] board  = $BOARD" -ForegroundColor Cyan
+Write-Host "[build] source   = $APP"   -ForegroundColor Cyan
+Write-Host "[build] work dir = $WORK_DIR" -ForegroundColor DarkGray
+Write-Host "[build] artifacts= $OUT_DIR" -ForegroundColor Cyan
+Write-Host "[build] board    = $BOARD" -ForegroundColor Cyan
 
 & $NRFUTIL toolchain-manager launch --toolchain-path $TOOLCHAIN --chdir $CC -- west @westArgs
 if ($LASTEXITCODE -ne 0) { throw "build failed: $LASTEXITCODE" }
 
-$uf2 = Join-Path $BUILD_DIR 'SlimeVR-Tracker-nRF\zephyr\zephyr.uf2'
-if (Test-Path $uf2) {
-    Get-Item $uf2 | Select-Object FullName, @{n='KB';e={[math]::Round($_.Length/1KB)}}, LastWriteTime | Format-List
+# 把产物拷到 build 根目录，构建树留在 .work 下
+$uf2 = Join-Path $WORK_DIR 'SlimeVR-Tracker-nRF\zephyr\zephyr.uf2'
+$merged = Join-Path $WORK_DIR 'merged.hex'
+if (-not (Test-Path $uf2)) { throw "没有找到构建产物: $uf2" }
+
+$stamp = (Get-Item $uf2).LastWriteTime.ToString('yyyyMMdd-HHmm')
+$named = Join-Path $OUT_DIR ("SlimeVR-Tracker-nRF_{0}.uf2" -f $stamp)
+Copy-Item -LiteralPath $uf2 -Destination $named -Force
+Copy-Item -LiteralPath $uf2 -Destination (Join-Path $OUT_DIR 'latest.uf2') -Force
+if (Test-Path $merged) {
+    Copy-Item -LiteralPath $merged -Destination (Join-Path $OUT_DIR 'latest.hex') -Force
 }
+$rev = (& git -C $APP log -1 --format='%h %ad %s' --date=short 2>$null)
+$info = @(
+    "board : $BOARD",
+    "built : $stamp",
+    "source: $rev",
+    "uf2   : latest.uf2  ($([math]::Round((Get-Item $uf2).Length/1KB)) KB)"
+) -join "`r`n"
+Set-Content -LiteralPath (Join-Path $OUT_DIR 'build-info.txt') -Value $info -Encoding UTF8
+
+Write-Host ''
+Write-Host "[build] 完成：" -ForegroundColor Green
+Get-ChildItem $OUT_DIR -File | Where-Object { $_.Extension -in '.uf2', '.hex' } |
+    Select-Object Name, @{n='KB';e={[math]::Round($_.Length/1KB)}}, LastWriteTime | Format-Table -AutoSize
 exit 0

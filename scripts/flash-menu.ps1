@@ -36,6 +36,12 @@ function Get-BuildDir {
 function Find-LatestUf2 {
     $build = Get-BuildDir
     if (-not (Test-Path $build)) { return $null }
+    # 构建脚本会把产物拷到 build\latest.uf2
+    $latest = Join-Path $build 'latest.uf2'
+    if (Test-Path $latest) { return (Get-Item -LiteralPath $latest) }
+    $top = Get-ChildItem $build -File -Filter '*.uf2' -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($top) { return $top }
     Get-ChildItem $build -Recurse -Filter 'zephyr.uf2' -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
 }
@@ -43,8 +49,11 @@ function Find-LatestUf2 {
 function Get-AllUf2 {
     $build = Get-BuildDir
     if (-not (Test-Path $build)) { return @() }
-    Get-ChildItem $build -Recurse -Filter 'zephyr.uf2' -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime -Descending
+    $list = @(Get-ChildItem $build -File -Filter '*.uf2' -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending)
+    if ($list.Count -gt 0) { return $list }
+    @(Get-ChildItem $build -Recurse -Filter 'zephyr.uf2' -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending)
 }
 
 function Find-Uf2Volume {

@@ -50,7 +50,7 @@ Write-Host '[3/4] 编译 Tracker ...' -ForegroundColor Cyan
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build-official.ps1') -Pristine
 if ($LASTEXITCODE -ne 0) { throw '编译失败' }
 
-$uf2 = Join-Path $CC 'build\official\SlimeVR-Tracker-nRF\zephyr\zephyr.uf2'
+$uf2 = Join-Path $CC 'build\latest.uf2'
 if (Test-Path $uf2) {
     Write-Host "[4/4] 固件: $uf2" -ForegroundColor Green
     Get-Item $uf2 | Select-Object FullName, @{n='KB';e={[math]::Round($_.Length/1KB)}}, LastWriteTime | Format-List
