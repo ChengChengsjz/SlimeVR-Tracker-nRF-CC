@@ -49,6 +49,7 @@ TRACKER_COMMANDS = [
     ("Uptime", "uptime"),
     ("自检", "selftest"),
     ("硬件诊断", "diag"),
+    ("引脚自检", "pintest"),
     ("进入配对", "pair"),
     ("重启", "reboot"),
     ("进入 DFU", "dfu"),
