@@ -1,5 +1,5 @@
 diff --git a/src/sensor/sensor.c b/src/sensor/sensor.c
-index 3a566e3..ac770b9 100644
+index 3a566e3..ba443d5 100644
 --- a/src/sensor/sensor.c
 +++ b/src/sensor/sensor.c
 @@ -31,6 +31,7 @@
@@ -10,7 +10,16 @@ index 3a566e3..ac770b9 100644
  
  #include "sensor.h"
  
-@@ -315,6 +316,9 @@ int sensor_scan(void)
+@@ -293,7 +294,7 @@ int sensor_scan(void)
+ 		if (!err)
+ 		{
+ 			LOG_INF("Scanning bus for magnetometer through IMU passthrough");
+-			if (sensor_mag_dev.addr > 0x80) // marked as external
++			if (sensor_mag_dev.addr > 0x80 && sensor_mag_dev.addr != 0xFF) // marked as external; 0xFF 是“未找到”标记，不能解码成 0x7F
+ 			{
+ 				sensor_mag_dev.addr &= 0x7F;
+ 			}
+@@ -315,11 +316,14 @@ int sensor_scan(void)
  	if (mag_id < 0 && (sensor_imu_dev_reg & 0x80)) // SPI IMU
  	{
  		// IMU may support I2CM if the magnetometer is connected through the IMU
@@ -20,12 +29,18 @@ index 3a566e3..ac770b9 100644
  		int err = sensor_imu->ext_setup(SENSOR_EXT_MODE_I2CM_PROXY, NULL, 0);
  		if (!err)
  		{
+ 			LOG_INF("Scanning bus for magnetometer through IMU I2CM");
+-			if (sensor_mag_dev.addr > 0x80) // marked as external
++			if (sensor_mag_dev.addr > 0x80 && sensor_mag_dev.addr != 0xFF) // marked as external; 0xFF 是“未找到”标记，不能解码成 0x7F
+ 			{
+ 				sensor_mag_dev.addr &= 0x7F;
+ 			}
 @@ -328,7 +332,17 @@ int sensor_scan(void)
  				sensor_mag_dev.addr = 0x00; // reset magnetometer data
  				sensor_mag_dev_reg = 0xFF;
  			}
 +			/* 磁力计挂在 IMU 的 I2C 主控后面，上电后需要一点时间才会应答；只扫一次时冷启动常读回 0x00，这里重试几次。 */
-+			for (int attempt = 0; attempt < 10 && mag_id < 0; attempt++)
++			for (int attempt = 0; attempt < 3 && mag_id < 0; attempt++)
 +			{
 +				if (attempt > 0)
 +				{
@@ -48,7 +63,17 @@ index 3a566e3..ac770b9 100644
  		}
  	}
  #endif
-@@ -1175,6 +1190,7 @@ void sensor_loop(void)
+@@ -878,8 +893,7 @@ void sensor_loop(void)
+ 			bool mag_read = false;
+ 			if (mag_manual && (k_uptime_get() - last_mag_time > mag_interval)) // some magnetometer do not have int pin // TODO: implement for magnetometer that does, or read status byte
+ 			{
+-				mag_read = true;
+-				sensor_mag->mag_read(raw_m); // reading mag last, and it will be processed last
++				mag_read = (sensor_mag->mag_read(raw_m) == 0); // reading mag last, and it will be processed last
+ 			}
+ #if DEBUG
+ 			if (valid_acquisition)
+@@ -1175,6 +1189,7 @@ void sensor_loop(void)
  		if (main_suspended) // TODO:
  			k_thread_suspend(&sensor_thread_id);
  

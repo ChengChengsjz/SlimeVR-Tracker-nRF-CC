@@ -1,0 +1,328 @@
+diff --git a/src/sensor/mag/AK09940.c b/src/sensor/mag/AK09940.c
+index 92c6221..b8fe70a 100644
+--- a/src/sensor/mag/AK09940.c
++++ b/src/sensor/mag/AK09940.c
+@@ -109,7 +109,7 @@ void ak_mag_oneshot(void)
+ 		LOG_ERR("Communication error");
+ }
+ 
+-void ak_mag_read(float m[3])
++int ak_mag_read(float m[3])
+ {
+ 	int err = 0;
+ 	uint8_t status = oneshot_trigger_time ? 0x00 : 0x01;
+@@ -127,6 +127,7 @@ void ak_mag_read(float m[3])
+ 	if (err)
+ 		LOG_ERR("Communication error");
+ 	ak_mag_process(rawData, m);
++	return 0;
+ }
+ 
+ float ak_temp_read(float bias[3])
+diff --git a/src/sensor/mag/AK09940.h b/src/sensor/mag/AK09940.h
+index 2d55fbb..f0852d4 100644
+--- a/src/sensor/mag/AK09940.h
++++ b/src/sensor/mag/AK09940.h
+@@ -43,7 +43,7 @@ void ak_shutdown(void);
+ int ak_update_odr(float time, float *actual_time);
+ 
+ void ak_mag_oneshot(void);
+-void ak_mag_read(float m[3]);
++int ak_mag_read(float m[3]);
+ float ak_temp_read(float bias[3]);
+ 
+ void ak_mag_process(uint8_t *raw_m, float m[3]);
+diff --git a/src/sensor/mag/BMM150.c b/src/sensor/mag/BMM150.c
+index 8727278..5074ca0 100644
+--- a/src/sensor/mag/BMM150.c
++++ b/src/sensor/mag/BMM150.c
+@@ -191,7 +191,7 @@ void bmm1_mag_oneshot(void)
+ 		LOG_ERR("Communication error");
+ }
+ 
+-void bmm1_mag_read(float m[3])
++int bmm1_mag_read(float m[3])
+ {
+ 	int err = 0;
+ 	uint8_t status;
+@@ -202,6 +202,7 @@ void bmm1_mag_read(float m[3])
+ 	if (err)
+ 		LOG_ERR("Communication error");
+ 	bmm1_mag_process(rawData, m);
++	return 0;
+ }
+ 
+ void bmm1_mag_process(uint8_t *raw_m, float m[3])
+diff --git a/src/sensor/mag/BMM150.h b/src/sensor/mag/BMM150.h
+index 2370dd8..f24e73e 100644
+--- a/src/sensor/mag/BMM150.h
++++ b/src/sensor/mag/BMM150.h
+@@ -38,7 +38,7 @@ void bmm1_shutdown(void);
+ int bmm1_update_odr(float time, float *actual_time);
+ 
+ void bmm1_mag_oneshot(void);
+-void bmm1_mag_read(float m[3]);
++int bmm1_mag_read(float m[3]);
+ 
+ void bmm1_mag_process(uint8_t *raw_m, float m[3]);
+ 
+diff --git a/src/sensor/mag/BMM350.c b/src/sensor/mag/BMM350.c
+index 6df932d..b08544b 100644
+--- a/src/sensor/mag/BMM350.c
++++ b/src/sensor/mag/BMM350.c
+@@ -187,7 +187,7 @@ void bmm3_mag_oneshot(void)
+ 		LOG_ERR("Communication error");
+ }
+ 
+-void bmm3_mag_read(float m[3])
++int bmm3_mag_read(float m[3])
+ {
+ 	int err = 0;
+ 	uint8_t status;
+@@ -198,6 +198,7 @@ void bmm3_mag_read(float m[3])
+ 	if (err)
+ 		LOG_ERR("Communication error");
+ 	bmm3_mag_process(rawData + 2, m);
++	return 0;
+ }
+ 
+ float bmm3_temp_read(float bias[3])
+diff --git a/src/sensor/mag/BMM350.h b/src/sensor/mag/BMM350.h
+index 135f89b..f35b5a5 100644
+--- a/src/sensor/mag/BMM350.h
++++ b/src/sensor/mag/BMM350.h
+@@ -42,7 +42,7 @@ void bmm3_shutdown(void);
+ int bmm3_update_odr(float time, float *actual_time);
+ 
+ void bmm3_mag_oneshot(void);
+-void bmm3_mag_read(float m[3]);
++int bmm3_mag_read(float m[3]);
+ float bmm3_temp_read(float bias[3]);
+ 
+ void bmm3_mag_process(uint8_t *raw_m, float m[3]);
+diff --git a/src/sensor/mag/IST8306.c b/src/sensor/mag/IST8306.c
+index 7cc6326..8881829 100644
+--- a/src/sensor/mag/IST8306.c
++++ b/src/sensor/mag/IST8306.c
+@@ -128,7 +128,7 @@ void ist8306_mag_oneshot(void)
+ 		LOG_ERR("Communication error");
+ }
+ 
+-void ist8306_mag_read(float m[3])
++int ist8306_mag_read(float m[3])
+ {
+ 	int err = 0;
+ 	uint8_t status = oneshot_trigger_time ? 0x00 : 0x01;
+@@ -145,6 +145,7 @@ void ist8306_mag_read(float m[3])
+ 	if (err)
+ 		LOG_ERR("Communication error");
+ 	ist8306_mag_process(rawData, m);
++	return 0;
+ }
+ 
+ void ist8306_mag_process(uint8_t *raw_m, float m[3])
+diff --git a/src/sensor/mag/IST8306.h b/src/sensor/mag/IST8306.h
+index 6632e45..b90b6d4 100644
+--- a/src/sensor/mag/IST8306.h
++++ b/src/sensor/mag/IST8306.h
+@@ -42,7 +42,7 @@ void ist8306_shutdown(void);
+ int ist8306_update_odr(float time, float *actual_time);
+ 
+ void ist8306_mag_oneshot(void);
+-void ist8306_mag_read(float m[3]);
++int ist8306_mag_read(float m[3]);
+ 
+ void ist8306_mag_process(uint8_t *raw_m, float m[3]);
+ 
+diff --git a/src/sensor/mag/IST8308.c b/src/sensor/mag/IST8308.c
+index a6ce72e..47584b7 100644
+--- a/src/sensor/mag/IST8308.c
++++ b/src/sensor/mag/IST8308.c
+@@ -130,7 +130,7 @@ void ist8308_mag_oneshot(void)
+ 		LOG_ERR("Communication error");
+ }
+ 
+-void ist8308_mag_read(float m[3])
++int ist8308_mag_read(float m[3])
+ {
+ 	int err = 0;
+ 	uint8_t status = oneshot_trigger_time ? 0x00 : 0x01;
+@@ -147,6 +147,7 @@ void ist8308_mag_read(float m[3])
+ 	if (err)
+ 		LOG_ERR("Communication error");
+ 	ist8308_mag_process(rawData, m);
++	return 0;
+ }
+ 
+ void ist8308_mag_process(uint8_t *raw_m, float m[3])
+diff --git a/src/sensor/mag/IST8308.h b/src/sensor/mag/IST8308.h
+index 16b1ae5..5ca0479 100644
+--- a/src/sensor/mag/IST8308.h
++++ b/src/sensor/mag/IST8308.h
+@@ -14,7 +14,7 @@ void ist8308_shutdown(void);
+ int ist8308_update_odr(float time, float *actual_time);
+ 
+ void ist8308_mag_oneshot(void);
+-void ist8308_mag_read(float m[3]);
++int ist8308_mag_read(float m[3]);
+ 
+ void ist8308_mag_process(uint8_t *raw_m, float m[3]);
+ 
+diff --git a/src/sensor/mag/LIS2MDL.c b/src/sensor/mag/LIS2MDL.c
+index bfc5a3b..b114acf 100644
+--- a/src/sensor/mag/LIS2MDL.c
++++ b/src/sensor/mag/LIS2MDL.c
+@@ -110,7 +110,7 @@ void lis2_mag_oneshot(void)
+ 		LOG_ERR("Communication error");
+ }
+ 
+-void lis2_mag_read(float m[3])
++int lis2_mag_read(float m[3])
+ {
+ 	int err = 0;
+ 	uint8_t status;
+@@ -121,6 +121,7 @@ void lis2_mag_read(float m[3])
+ 	if (err)
+ 		LOG_ERR("Communication error");
+ 	lis2_mag_process(rawData, m);
++	return 0;
+ }
+ 
+ float lis2_temp_read(float bias[3])
+diff --git a/src/sensor/mag/LIS2MDL.h b/src/sensor/mag/LIS2MDL.h
+index 33153f8..f9d294a 100644
+--- a/src/sensor/mag/LIS2MDL.h
++++ b/src/sensor/mag/LIS2MDL.h
+@@ -25,7 +25,7 @@ void lis2_shutdown(void);
+ int lis2_update_odr(float time, float *actual_time);
+ 
+ void lis2_mag_oneshot(void);
+-void lis2_mag_read(float m[3]);
++int lis2_mag_read(float m[3]);
+ float lis2_temp_read(float bias[3]);
+ 
+ void lis2_mag_process(uint8_t *raw_m, float m[3]);
+diff --git a/src/sensor/mag/LIS3MDL.c b/src/sensor/mag/LIS3MDL.c
+index 5f5ddfa..b44b03b 100644
+--- a/src/sensor/mag/LIS3MDL.c
++++ b/src/sensor/mag/LIS3MDL.c
+@@ -162,7 +162,7 @@ void lis3_mag_oneshot(void)
+ 		LOG_ERR("Communication error");
+ }
+ 
+-void lis3_mag_read(float m[3])
++int lis3_mag_read(float m[3])
+ {
+ 	int err = 0;
+ 	uint8_t status;
+@@ -173,6 +173,7 @@ void lis3_mag_read(float m[3])
+ 	if (err)
+ 		LOG_ERR("Communication error");
+ 	lis3_mag_process(rawData, m);
++	return 0;
+ }
+ 
+ float lis3_temp_read(float bias[3])
+diff --git a/src/sensor/mag/LIS3MDL.h b/src/sensor/mag/LIS3MDL.h
+index 7afacb2..f5452e5 100644
+--- a/src/sensor/mag/LIS3MDL.h
++++ b/src/sensor/mag/LIS3MDL.h
+@@ -43,7 +43,7 @@ void lis3_shutdown(void);
+ int lis3_update_odr(float time, float *actual_time);
+ 
+ void lis3_mag_oneshot(void);
+-void lis3_mag_read(float m[3]);
++int lis3_mag_read(float m[3]);
+ float lis3_temp_read(float bias[3]);
+ 
+ void lis3_mag_process(uint8_t *raw_m, float m[3]);
+diff --git a/src/sensor/mag/MMC5983MA.c b/src/sensor/mag/MMC5983MA.c
+index e9f626d..0efc1e5 100644
+--- a/src/sensor/mag/MMC5983MA.c
++++ b/src/sensor/mag/MMC5983MA.c
+@@ -148,7 +148,7 @@ void mmc_mag_oneshot(void)
+ 		LOG_ERR("Communication error");
+ }
+ 
+-void mmc_mag_read(float m[3])
++int mmc_mag_read(float m[3])
+ {
+ 	int err = 0;
+ 	uint8_t status = oneshot_trigger_time ? 0x00 : 0x01;
+@@ -165,6 +165,7 @@ void mmc_mag_read(float m[3])
+ 	if (err)
+ 		LOG_ERR("Communication error");
+ 	mmc_mag_process(rawData, m);
++	return 0;
+ }
+ 
+ // MMC must trigger the measurement, which will take significant time
+diff --git a/src/sensor/mag/MMC5983MA.h b/src/sensor/mag/MMC5983MA.h
+index 5ee0afb..817d3e7 100644
+--- a/src/sensor/mag/MMC5983MA.h
++++ b/src/sensor/mag/MMC5983MA.h
+@@ -55,7 +55,7 @@ void mmc_shutdown(void);
+ int mmc_update_odr(float time, float *actual_time);
+ 
+ void mmc_mag_oneshot(void);
+-void mmc_mag_read(float m[3]);
++int mmc_mag_read(float m[3]);
+ float mmc_temp_read(float bias[3]);
+ 
+ void mmc_mag_process(uint8_t *raw_m, float m[3]);
+diff --git a/src/sensor/mag/QMC6309.h b/src/sensor/mag/QMC6309.h
+index 3dcd199..b985894 100644
+--- a/src/sensor/mag/QMC6309.h
++++ b/src/sensor/mag/QMC6309.h
+@@ -9,7 +9,7 @@ void qmc_shutdown(void);
+ int qmc_update_odr(float time, float *actual_time);
+ 
+ void qmc_mag_oneshot(void);
+-void qmc_mag_read(float m[3]);
++int qmc_mag_read(float m[3]);
+ 
+ void qmc_mag_process(uint8_t *raw_m, float m[3]);
+ 
+diff --git a/src/sensor/sensor.h b/src/sensor/sensor.h
+index 6937125..c5641c9 100644
+--- a/src/sensor/sensor.h
++++ b/src/sensor/sensor.h
+@@ -94,7 +94,7 @@ typedef struct sensor_mag {
+ 	float (*get_odr)(void); // return real update time
+ 
+ 	void (*mag_oneshot)(void); // trigger oneshot if exists
+-	void (*mag_read)(float[3]); // any unit (usually gauss)
++	int (*mag_read)(float[3]); // any unit (usually gauss), returns 0 if valid data read, nonzero on failure
+ 	float (*temp_read)(float[3]); // deg C
+ 
+ 	void (*mag_process)(uint8_t*, float[3]); // use if magnetometer is present as an auxiliary sensor, from data read by IMU
+diff --git a/src/sensor/sensor_none.c b/src/sensor/sensor_none.c
+index 4c66340..eb9fad5 100644
+--- a/src/sensor/sensor_none.c
++++ b/src/sensor/sensor_none.c
+@@ -146,10 +146,10 @@ void mag_none_mag_oneshot(void)
+ 	return;
+ }
+ 
+-void mag_none_mag_read(float m[3])
++int mag_none_mag_read(float m[3])
+ {
+ 	LOG_DBG("mag_none_mag_read, sensor has no magnetometer or magnetometer has no direct data register");
+-	return;
++	return -1;
+ }
+ 
+ float mag_none_temp_read(float bias[3])
+diff --git a/src/sensor/sensor_none.h b/src/sensor/sensor_none.h
+index 3726cfe..9b39c16 100644
+--- a/src/sensor/sensor_none.h
++++ b/src/sensor/sensor_none.h
+@@ -49,7 +49,7 @@ int mag_none_update_odr(float time, float *actual_time);
+ float mag_none_get_odr(void);
+ 
+ void mag_none_mag_oneshot(void);
+-void mag_none_mag_read(float m[3]);
++int mag_none_mag_read(float m[3]);
+ float mag_none_temp_read(float bias[3]);
+ 
+ void mag_none_mag_process(uint8_t *raw_m, float m[3]);

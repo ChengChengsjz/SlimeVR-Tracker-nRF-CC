@@ -1,0 +1,53 @@
+diff --git a/src/connection/esb.c b/src/connection/esb.c
+index d3aa9dc..3a185ac 100644
+--- a/src/connection/esb.c
++++ b/src/connection/esb.c
+@@ -219,6 +219,7 @@ void event_handler(struct esb_evt const *event)
+ 						// int32_t roundtrip_time = time - packet_time;
+ 
+ 						tdma_update_timer_offset(diff);
++						esb_skip_tdma = false; // 已同步窗口与时基，恢复正常 TDMA 门控
+ 						// if(ABS(diff) != 0)
+ 						// 	LOG_WRN("Our: %d, packet: %d, dongle's: %d, diff: %d, roundtrip: %d (was slot %d), clock 0x%08x", time, packet_time, received_time, diff, roundtrip_time, tdma_get_slot(packet_time), nrf_clock_lf_src_get(NRF_CLOCK));
+ 						break;
+@@ -254,6 +255,8 @@ void esb_set_tracker_state(enum esb_tracker_state state) {
+ 	enum esb_tracker_state old_state = esb_tracker_state;
+ 	esb_tracker_state_last_change = k_uptime_get_32();
+ 	esb_tracker_state = state;
++	if(state == CONNECTED)
++		tx_errors = 0; // 新链路：不继承连接阶段累积的失败计数
+ 	LOG_INF("ESB state change: %d -> %d", old_state, state);
+ }
+ 
+@@ -533,14 +536,21 @@ void connect_to_dongle() {
+ 	clocks_start();
+ 	if(esb_initialize(true, false) != 0)
+ 		return;
++	// During connect the tracker has no assigned window yet; a stale/misaligned
++	// retained->tdma_window (or RTC drift) can gate the CONNECT request into the
++	// wrong TDMA slot. Disable TDMA gating so the request fires on every loop tick.
++	esb_skip_tdma = true;
+ 	uint64_t start = k_uptime_get();
+-	while(esb_get_tracker_state() == DONGLE_CONNECT && start + 1000 > k_uptime_get()) {
++	while(esb_get_tracker_state() == DONGLE_CONNECT && start + 3000 > k_uptime_get()) {
+ 		populate_connect_payload();
+ 		esb_write_current();
+ 		k_msleep(15);
+ 	}
+-	if(esb_get_tracker_state() == DONGLE_CONNECT)
++	if(esb_get_tracker_state() == DONGLE_CONNECT) {
++		esb_skip_tdma = false; // 回退 FIND_DONGLE 前复位，保证下次从干净状态开始
+ 		esb_set_tracker_state(FIND_DONGLE);
++	}
++	// else: 已进入 CONNECTED，保持 esb_skip_tdma=true，等 WINDOW_INFO 触发重同步后再复位
+ }
+ 
+ bool should_raise_errors() {
+@@ -668,6 +678,7 @@ static void esb_thread(void)
+ 				clocks_allow_stopping(true);
+ 				if(tx_errors >= TX_ERROR_THRESHOLD)
+ 				{
++					esb_skip_tdma = false; // 阈值踢出前复位，避免 skip_tdma 残留
+ 					esb_set_tracker_state(CONNECTION_ERROR);
+ 				}
+ 				else if (tx_errors < TX_ERROR_THRESHOLD && get_status(SYS_STATUS_CONNECTION_ERROR))
