@@ -187,6 +187,79 @@ class SerialSession:
         return self._ser is not None and self._ser.is_open
 
 
+
+# --------------------------------------------------------------------------
+# 串口强制抢占
+# --------------------------------------------------------------------------
+def is_admin() -> bool:
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def com_pnp_instance_id(port: str) -> str:
+    """返回 COMx 对应的 PnP InstanceId，用于禁用/启用该串口设备。"""
+    script = (
+        "Get-PnpDevice -Class Ports -ErrorAction SilentlyContinue | "
+        "Where-Object { $_.FriendlyName -match '\\(%s\\)' } | "
+        "Select-Object -First 1 -ExpandProperty InstanceId" % port
+    )
+    try:
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
+            capture_output=True, text=True, timeout=20,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+        return (r.stdout or "").strip()
+    except Exception:
+        return ""
+
+
+def takeover_com(port: str):
+    """禁用再启用对应的串口设备，强制打断所有占用者。
+
+    Windows 没有用户态的"抢串口"接口，但把设备在 PnP 层禁用再启用会让
+    所有持有该句柄的进程立刻失效，重新启用后端口即可被本工具打开。
+    需要管理员权限。
+    """
+    inst = com_pnp_instance_id(port)
+    if not inst:
+        return False, "找不到 %s 对应的串口设备（可能已拔出）" % port
+    for verb in ("Disable-PnpDevice", "Enable-PnpDevice"):
+        try:
+            r = subprocess.run(
+                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                 "%s -InstanceId '%s' -Confirm:$false" % (verb, inst)],
+                capture_output=True, text=True, timeout=40,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+        except Exception as exc:
+            return False, "%s 调用失败: %s" % (verb, exc)
+        if r.returncode != 0:
+            msg = ((r.stderr or "") + (r.stdout or "")).strip()
+            return False, "%s 失败: %s" % (verb, msg or "退出码 %d" % r.returncode)
+        time.sleep(1.2)
+    return True, inst
+
+
+def relaunch_elevated(port: str) -> bool:
+    """以管理员身份重新启动本 exe，执行 --takeover-port。"""
+    try:
+        import ctypes
+
+        exe = sys.executable
+        params = '--takeover-port %s --wait 8' % port
+        rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, params, None, 1)
+        return rc > 32
+    except Exception:
+        return False
+
+
 # --------------------------------------------------------------------------
 # 主窗口
 # --------------------------------------------------------------------------
@@ -241,6 +314,8 @@ class App(tk.Tk):
         ttk.Button(top, text="刷新", width=6, command=lambda: self._refresh_ports(force=True)).pack(side="left")
 
         self.connect_btn = ttk.Button(top, text="连接", width=8, command=self._toggle_connect)
+        self.takeover_btn = ttk.Button(top, text="强制抢占", width=10,
+                                        command=self._force_takeover)
         self.connect_btn.pack(side="left", padx=8)
 
         self.status_var = tk.StringVar(value="未连接")
@@ -486,6 +561,9 @@ class App(tk.Tk):
                 elif kind == "close":
                     self._log(payload, "err")
                     self._disconnect()
+                elif kind == "ui_disconnect":
+                    self.connect_btn.configure(text="连接")
+                    self.status_var.set("未连接")
                 elif kind == "log":
                     if payload[0] == "__refresh_fw__":
                         self._refresh_firmware()
@@ -596,6 +674,28 @@ class App(tk.Tk):
     def _log_threadsafe(self, text, tag=None):
         self._ui_queue.put(("log", (text, tag)))
 
+    def _release_port(self, port):
+        """刷写前先放掉本进程自己占着的串口。
+
+        Windows 串口是独占的：如果 GUI 还连着 COMx，再开一次会直接
+        PermissionError(13)，表现为“无法发送 dfu”。
+        """
+        sess = self.session
+        if sess is None:
+            return
+        if port and self.connected_port and self.connected_port.lower() != port.lower():
+            return
+        try:
+            sess.close()
+        except Exception:
+            pass
+        self.session = None
+        self.connected_port = None
+        self.connected_kind = None
+        self._ui_queue.put(("ui_disconnect", None))
+        self._log_threadsafe("已断开串口以便进入 UF2 引导。", "sys")
+        time.sleep(0.3)  # 等 Windows 真正释放句柄
+
     def _dfu_worker(self, port, then_flash, uf2=None):
         self._busy = True
         try:
@@ -603,6 +703,7 @@ class App(tk.Tk):
             if vol:
                 self._log_threadsafe("设备已处于 UF2 引导: %s" % vol, "sys")
             else:
+                self._release_port(port)
                 self._log_threadsafe("向 %s 发送 dfu …" % port, "sys")
                 try:
                     ser = serial.Serial(port, BAUD, timeout=0.2, write_timeout=1.0)
@@ -614,7 +715,14 @@ class App(tk.Tk):
                     ser.close()
                 except Exception as exc:
                     self._log_threadsafe("串口 %s 无法发送 dfu: %s" % (port, exc), "err")
-                    self._log_threadsafe("可手动双击复位键进入 UF2 引导。", "err")
+                    if ("PermissionError" in type(exc).__name__
+                            or "拒绝访问" in str(exc)
+                            or "Access is denied" in str(exc)):
+                        self._log_threadsafe(
+                            "%s 正被其它程序占用（Windows 串口独占）。常见占用方："
+                            "SlimeVR Server 的串口控制台、另一个 SlimeVRTool 实例、"
+                            "nRF Connect 或串口助手。关掉/断开后重试。" % port, "err")
+                    self._log_threadsafe("也可以手动双击复位键进入 UF2 引导。", "err")
 
                 self._log_threadsafe("等待 NICENANO 盘出现（最多 40 秒）…", "sys")
                 deadline = time.time() + 40
@@ -781,6 +889,26 @@ def cli_main(argv) -> int:
         for port, kind, desc, sn in devs:
             print("%-8s %-9s %s %s" % (port, kind, desc, sn))
         return 0
+
+    if "--takeover-port" in argv:
+        i = argv.index("--takeover-port")
+        if i + 1 >= len(argv):
+            print("--takeover-port 后需要串口号，例如 --takeover-port COM32", file=sys.stderr)
+            return 2
+        port = argv[i + 1]
+        if not is_admin():
+            print("需要管理员权限：请以管理员身份运行", file=sys.stderr)
+            return 3
+        ok, msg = takeover_com(port)
+        print(("OK " + msg) if ok else ("FAIL " + msg))
+        if "--wait" in argv:
+            j = argv.index("--wait")
+            if j + 1 < len(argv):
+                try:
+                    time.sleep(float(argv[j + 1]))
+                except ValueError:
+                    pass
+        return 0 if ok else 1
 
     if "--port" not in argv:
         print(CLI_HELP)
