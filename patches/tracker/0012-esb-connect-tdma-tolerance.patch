@@ -1,78 +1,32 @@
-diff --git a/src/connection/esb.c b/src/connection/esb.c
-index d3aa9dc..1d66df1 100644
---- a/src/connection/esb.c
-+++ b/src/connection/esb.c
-@@ -219,6 +219,7 @@ void event_handler(struct esb_evt const *event)
- 						// int32_t roundtrip_time = time - packet_time;
- 
- 						tdma_update_timer_offset(diff);
-+						esb_skip_tdma = false; // 已同步窗口与时基，恢复正常 TDMA 门控
- 						// if(ABS(diff) != 0)
- 						// 	LOG_WRN("Our: %d, packet: %d, dongle's: %d, diff: %d, roundtrip: %d (was slot %d), clock 0x%08x", time, packet_time, received_time, diff, roundtrip_time, tdma_get_slot(packet_time), nrf_clock_lf_src_get(NRF_CLOCK));
- 						break;
-@@ -254,6 +255,8 @@ void esb_set_tracker_state(enum esb_tracker_state state) {
- 	enum esb_tracker_state old_state = esb_tracker_state;
- 	esb_tracker_state_last_change = k_uptime_get_32();
- 	esb_tracker_state = state;
-+	if(state == CONNECTED)
-+		tx_errors = 0; // 新链路：不继承连接阶段累积的失败计数
- 	LOG_INF("ESB state change: %d -> %d", old_state, state);
- }
- 
-@@ -495,6 +498,10 @@ void esb_send_ping() {
- 	esb_set_tracker_state(ping_request.return_state);
- }
- 
-+int esb_get_tx_errors(void) {
-+	return tx_errors;
-+}
-+
- bool esb_ready(void) {
- 	return esb_initialized && esb_get_tracker_state() == CONNECTED;
- }
-@@ -533,14 +540,21 @@ void connect_to_dongle() {
- 	clocks_start();
- 	if(esb_initialize(true, false) != 0)
- 		return;
-+	// During connect the tracker has no assigned window yet; a stale/misaligned
-+	// retained->tdma_window (or RTC drift) can gate the CONNECT request into the
-+	// wrong TDMA slot. Disable TDMA gating so the request fires on every loop tick.
-+	esb_skip_tdma = true;
- 	uint64_t start = k_uptime_get();
--	while(esb_get_tracker_state() == DONGLE_CONNECT && start + 1000 > k_uptime_get()) {
-+	while(esb_get_tracker_state() == DONGLE_CONNECT && start + 3000 > k_uptime_get()) {
- 		populate_connect_payload();
- 		esb_write_current();
- 		k_msleep(15);
+diff --git a/src/connection/connection.c b/src/connection/connection.c
+index 5e7be6f..20ae897 100644
+--- a/src/connection/connection.c
++++ b/src/connection/connection.c
+@@ -546,6 +546,15 @@ bool connection_process(void)
+ 		last_info2_time = k_uptime_get();
+ 		connection_write_packet_7();
  	}
--	if(esb_get_tracker_state() == DONGLE_CONNECT)
-+	if(esb_get_tracker_state() == DONGLE_CONNECT) {
-+		esb_skip_tdma = false; // 回退 FIND_DONGLE 前复位，保证下次从干净状态开始
- 		esb_set_tracker_state(FIND_DONGLE);
++	// 设备信息包（packetType 0）让 Server 创建 tracker，必须保证发得出去：
++	// 否则持续运动时 precise quat 每轮抢占，packet 0 会被饿死，Server 只看到
++	// 设备却没有 sensor（界面上不显示 tracker）。放到 quat 之前。
++	else if (server_protocol < P_VERSION_TRANSITIONAL &&
++	         k_uptime_get() - last_info_time > 500)
++	{
++		last_info_time = k_uptime_get();
++		connection_write_packet_0();
 +	}
-+	// else: 已进入 CONNECTED，保持 esb_skip_tdma=true，等 WINDOW_INFO 触发重同步后再复位
- }
- 
- bool should_raise_errors() {
-@@ -668,6 +682,7 @@ static void esb_thread(void)
- 				clocks_allow_stopping(true);
- 				if(tx_errors >= TX_ERROR_THRESHOLD)
- 				{
-+					esb_skip_tdma = false; // 阈值踢出前复位，避免 skip_tdma 残留
- 					esb_set_tracker_state(CONNECTION_ERROR);
- 				}
- 				else if (tx_errors < TX_ERROR_THRESHOLD && get_status(SYS_STATUS_CONNECTION_ERROR))
-diff --git a/src/connection/esb.h b/src/connection/esb.h
-index 8db6825..e28b0f2 100644
---- a/src/connection/esb.h
-+++ b/src/connection/esb.h
-@@ -150,4 +150,7 @@ bool esb_wait_state_change(enum esb_tracker_state from_state, uint32_t timeout_m
- #define ESB_CHANNELS 78, 76, 80, 82, 74, 72, 52, 50, 24, 48, 70, 68, 46, 44, 20, 54, 56, 28, 30, 6, 8, 10, 12, 14, 16, 18, 32, 34, 36, 38, 40, 42, 58, 60, 62, 64, 66
- 
- #define ESB_SEARCH_TIMEOUT 30000
--#define ESB_SEARCH_DONGLES_PAIRING 2000
-\ No newline at end of file
-+#define ESB_SEARCH_DONGLES_PAIRING 2000
-+
-+/* TX 失败计数（自检用） */
-+int esb_get_tx_errors(void);
+ 	// send quat otherwise
+ 	else if (quat_update_time)
+ 	{
+@@ -558,11 +567,6 @@ bool connection_process(void)
+ 		last_status_time = k_uptime_get();
+ 		connection_write_packet_3();
+ 	}
+-	else if (server_protocol < P_VERSION_TRANSITIONAL && k_uptime_get() - last_info_time > 500)
+-	{
+-		last_info_time = k_uptime_get();
+-		connection_write_packet_0();
+-	}
+ 	else if (k_uptime_get() - last_info2_time > 100)
+ 	{
+ 		last_info2_time = k_uptime_get();
