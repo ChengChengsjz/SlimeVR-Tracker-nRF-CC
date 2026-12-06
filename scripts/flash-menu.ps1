@@ -215,14 +215,26 @@ while ($true) {
         Write-Host '  最新固件: 未找到，请先编译（SlimeVR: 编译 Tracker）' -ForegroundColor Yellow
     }
     Write-Host ''
+    Write-Host '   0) 刷入排障固件（fake.uf2）' -ForegroundColor Magenta
     Write-Host '   1) 刷入最新编译固件（自动进 UF2 并写入）' -ForegroundColor White
     Write-Host '   2) 从列表选择固件刷入'
     Write-Host '   3) 只进入 UF2 引导 / 查看当前状态'
     Write-Host '   4) 退出'
     Write-Host ''
-    $choice = Read-Host '  请输入 1-4'
+    $choice = Read-Host '  请输入 0-4'
 
     switch ($choice.Trim()) {
+        '0' {
+            $fake = Join-Path (Get-BuildDir) 'fake.uf2'
+            if (Test-Path $fake) {
+                Invoke-Flash $fake
+            } else {
+                Write-Host '  没有 fake.uf2，请先运行 scripts\build-fake.ps1 编译排障固件' -ForegroundColor Yellow
+                Start-Sleep -Seconds 2
+            }
+            Write-Host ''
+            [void](Read-Host '  按回车返回菜单')
+        }
         '1' {
             $uf2 = Find-LatestUf2
             if (-not $uf2) {

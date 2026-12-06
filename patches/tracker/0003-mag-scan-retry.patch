@@ -1,5 +1,5 @@
 diff --git a/src/sensor/sensor.c b/src/sensor/sensor.c
-index 3a566e3..106d321 100644
+index 3a566e3..0d15eba 100644
 --- a/src/sensor/sensor.c
 +++ b/src/sensor/sensor.c
 @@ -28,9 +28,14 @@
@@ -70,7 +70,20 @@ index 3a566e3..106d321 100644
  		}
  	}
  #endif
-@@ -876,11 +895,14 @@ void sensor_loop(void)
+@@ -372,7 +391,12 @@ int sensor_scan(void)
+ 	}
+ 
+ 	sensor_scan_write();
++#if defined(CONFIG_SLIMENRF_FAKE_SENSOR)
++	/* 排障模式：上报"有磁力计"，让 SlimeVR 显示磁力计（数据由假数据流提供） */
++	connection_update_sensor_ids(imu_id, 0);
++#else
+ 	connection_update_sensor_ids(imu_id, mag_id);
++#endif
+ 	sensor_imu_id = imu_id;
+ 	sensor_mag_id = mag_id;
+ 
+@@ -876,11 +900,14 @@ void sensor_loop(void)
  			// Read magnetometer, if in manual mode
  			float raw_m[3];
  			bool mag_read = false;
@@ -87,7 +100,7 @@ index 3a566e3..106d321 100644
  #if DEBUG
  			if (valid_acquisition)
  				total_interface_time += k_uptime_ticks() - loop_begin;
-@@ -921,6 +943,11 @@ void sensor_loop(void)
+@@ -921,6 +948,11 @@ void sensor_loop(void)
  				float raw_a[3] = {0};
  				float raw_g[3] = {0};
  				sensor_data_attrs_t attrs = sensor_imu->data_process(i, raw_data, raw_a, raw_g, raw_m);
@@ -99,7 +112,7 @@ index 3a566e3..106d321 100644
  				if (attrs & DATA_INVALID)
  					continue; // skip on error
  
-@@ -1175,6 +1202,7 @@ void sensor_loop(void)
+@@ -1175,6 +1207,7 @@ void sensor_loop(void)
  		if (main_suspended) // TODO:
  			k_thread_suspend(&sensor_thread_id);
  
@@ -107,7 +120,7 @@ index 3a566e3..106d321 100644
  		main_running = true;
  	}
  }
-@@ -1217,3 +1245,63 @@ void main_imu_restart(void)
+@@ -1217,3 +1250,63 @@ void main_imu_restart(void)
  	if (main_ok) // only restart fusion if initialized
  		sensor_fusion->init(gyro_actual_time, accel_actual_time, mag_actual_time);
  }
