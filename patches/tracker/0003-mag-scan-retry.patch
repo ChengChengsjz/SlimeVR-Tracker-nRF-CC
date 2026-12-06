@@ -1,5 +1,5 @@
 diff --git a/src/sensor/sensor.c b/src/sensor/sensor.c
-index 3a566e3..98da79b 100644
+index 3a566e3..fb3c0e0 100644
 --- a/src/sensor/sensor.c
 +++ b/src/sensor/sensor.c
 @@ -28,9 +28,15 @@
@@ -134,7 +134,27 @@ index 3a566e3..98da79b 100644
  				if (attrs & DATA_INVALID)
  					continue; // skip on error
  
-@@ -1175,6 +1222,7 @@ void sensor_loop(void)
+@@ -1147,6 +1194,11 @@ void sensor_loop(void)
+ 
+ #if IMU_INT_EXISTS
+ 		sensor_data_time = 0; // reset data time
++#if defined(CONFIG_SLIMENRF_FAKE_SENSOR)
++		/* 假 IMU 没有真实 DRDY 中断：直接按更新周期跑，不刷超时告警，
++		 * 否则每 16ms 一条 warning 会把串口刷满、淹没 info 等命令响应。 */
++		k_msleep(sensor_update_time_ms);
++#else
+ 		if (!main_wfi)
+ 		{
+ 			main_wfi = true; // TODO: this is terrible
+@@ -1163,6 +1215,7 @@ void sensor_loop(void)
+ 			k_yield();
+ 			main_wfi = false;
+ 		}
++#endif /* CONFIG_SLIMENRF_FAKE_SENSOR */
+ #else
+ 		// TODO: old behavior
+ //		led_clock_offset += time_delta;
+@@ -1175,6 +1228,7 @@ void sensor_loop(void)
  		if (main_suspended) // TODO:
  			k_thread_suspend(&sensor_thread_id);
  
@@ -142,7 +162,7 @@ index 3a566e3..98da79b 100644
  		main_running = true;
  	}
  }
-@@ -1217,3 +1265,63 @@ void main_imu_restart(void)
+@@ -1217,3 +1271,63 @@ void main_imu_restart(void)
  	if (main_ok) // only restart fusion if initialized
  		sensor_fusion->init(gyro_actual_time, accel_actual_time, mag_actual_time);
  }
