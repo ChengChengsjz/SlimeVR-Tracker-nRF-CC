@@ -12,7 +12,7 @@ SlimeVR nRF 追踪器固件的自维护仓库：官方固件 + 可复现补丁�
 | 工具链、环境变量、代理、环境坑 | [docs/编译环境.md](docs/编译环境.md) |
 | 编译命令、烧录步骤、第三方板 | [docs/编译与烧录指南.md](docs/编译与烧录指南.md) |
 | nRF Connect 侧边栏逐步操作（截图版） | [docs/GUI完整流程.md](docs/GUI完整流程.md) |
-| 补丁集逐条说明与验证结论 | [docs/补丁验证报告.md](docs/补丁验证报告.md) |
+| 补丁集逐条说明、审计结论、冲突取舍 | [docs/补丁与代码审计报告.md](docs/补丁与代码审计报告.md) |
 | 自检模块（`selftest` / `diag` / `pintest` / 假 IMU）判定表 | [SlimeVR-Tracker-nRF/src/selftest/README.md](SlimeVR-Tracker-nRF/src/selftest/README.md) |
 | 刷写/调试工具（GUI + CLI） | [`SlimeVR-nRF-Tool\README.md`](file:///E:/Project/SlimeVR/SlimeVR-nRF-Tool/README.md) |
 | 接收器固件 | `E:\Project\SlimeVR\!Firmware\SlimeVR-Tracker-nRF-Receiver-CC\` |
