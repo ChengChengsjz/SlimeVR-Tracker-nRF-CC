@@ -1,8 +1,16 @@
 diff --git a/src/console.c b/src/console.c
-index 3c2df18..c9231a6 100644
+index 3c2df18..8baf0b2 100644
 --- a/src/console.c
 +++ b/src/console.c
-@@ -23,6 +23,8 @@
+@@ -5,6 +5,7 @@
+ #include "sensor/calibration.h"
+ #include "connection/esb.h"
+ #include "build_defines.h"
++#include "system/watchdog.h"
+ #include "parse_args.h"
+ #include "connection/pairing.h"
+ 
+@@ -23,6 +24,8 @@
  #endif
  #include <zephyr/drivers/gpio.h>
  #include <zephyr/sys/base64.h>
@@ -11,7 +19,16 @@ index 3c2df18..c9231a6 100644
  
  #include <ctype.h>
  
-@@ -677,7 +679,11 @@ static void console_thread(void)
+@@ -578,6 +581,8 @@ static void console_thread(void)
+ 	const char command_nvs[] = "nvs";
+ 
+ 	while (1) {
++		/* 控制台线程始终存活：即使没有 IMU（sensor_loop 不启动）也不能让看门狗误复位 */
++		watchdog_feed();
+ #if USB_EXISTS
+ 		char *line = console_getline();
+ #else
+@@ -677,7 +682,11 @@ static void console_thread(void)
  		else if (strcmp(argv[0], command_dfu) == 0)
  		{
  #if ADAFRUIT_BOOTLOADER
@@ -24,3 +41,10 @@ index 3c2df18..c9231a6 100644
  #endif
  #if NRF5_BOOTLOADER
  			gpio_pin_configure(gpio_dev, 19, GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW);
+@@ -814,4 +823,4 @@ static void console_thread(void)
+ 	}
+ }
+ 
+-#endif
+\ No newline at end of file
++#endif
