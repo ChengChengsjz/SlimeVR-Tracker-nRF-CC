@@ -1,9 +1,9 @@
 diff --git a/src/selftest/fake.c b/src/selftest/fake.c
 new file mode 100644
-index 0000000..61f5fc7
+index 0000000..51ad2e3
 --- /dev/null
 +++ b/src/selftest/fake.c
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,60 @@
 +/*
 +	SlimeVR Code is placed under the MIT license
 +	Copyright (c) 2025 SlimeVR Contributors
@@ -48,15 +48,17 @@ index 0000000..61f5fc7
 +	g[2] = s * omega * rad2deg;
 +
 +	/* 加速度：世界系重力 [0,0,1] 在体系下的分量（绕轴 a=(s,0,s) 旋转 -angle），
-+	 * 再叠加幅值 0.15g 的三相波动（120° 相位差）。 */
-+	const float osc = 0.15f;
++	 * 再叠加幅值 0.4g 的三相波动（120° 相位差），让线性加速度可见。 */
++	const float osc = 0.4f;
 +	const float w_acc = 2.0f * M_PI * 0.5f;
 +	a[0] = 0.5f * (1.0f - c) + osc * sinf(w_acc * t);
 +	a[1] = s * sn + osc * sinf(w_acc * t + 2.0f * M_PI / 3.0f);
 +	a[2] = c + 0.5f * (1.0f - c) + osc * sinf(w_acc * t + 4.0f * M_PI / 3.0f);
 +
-+	/* 磁力计：在垂直于 Z 的 XY 平面内旋转，0.2 Hz，幅值 40 µT */
-+	const float M = 40.0f;
++	/* 磁力计：XY 平面内旋转，0.2 Hz。
++	 * 单位是 **gauss**（QMC6309 驱动 sensitivity = 1/4000，输出 ~0.00025 G/LSB），
++	 * 地磁场约 0.5 G —— 之前给 40（误以为是 µT）会超量程/被当成异常值。 */
++	const float M = 0.5f;
 +	const float th = 2.0f * M_PI * 0.2f * t;
 +	m[0] = M * cosf(th);
 +	m[1] = M * sinf(th);
