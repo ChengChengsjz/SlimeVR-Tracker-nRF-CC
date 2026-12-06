@@ -88,22 +88,41 @@ def find_cc_root() -> str:
 # --------------------------------------------------------------------------
 # 卷 / 串口探测
 # --------------------------------------------------------------------------
-def find_uf2_volume():
-    """返回卷标为 NICENANO 的盘根路径（如 'D:\\'），没有则 None。"""
+def _volume_label(root):
     buf = ctypes.create_unicode_buffer(261)
+    try:
+        ok = ctypes.windll.kernel32.GetVolumeInformationW(
+            root, buf, 261, None, None, None, None, 0
+        )
+    except OSError:
+        return ""
+    return buf.value.upper() if ok else ""
+
+
+def find_uf2_volume():
+    """找出处于 UF2 引导模式的盘，返回盘根（如 'F:\\'），没有则 None。
+
+    不能只认 NICENANO：不同厂家的 NICE!NANO 克隆用各自卷标，例如
+    DXNICEBOOT。所以优先匹配已知卷标，再退化为"根目录同时有
+    INFO_UF2.TXT 和 INDEX.HTM"的通用判定。
+    """
+    known = {UF2_VOLUME_LABEL, "DXNICEBOOT", "NICENANO", "NRF52840", "UF2BOOT"}
+    fallback = None
     for code in range(ord("A"), ord("Z") + 1):
         root = "%s:\\" % chr(code)
         if not os.path.exists(root):
             continue
-        try:
-            ok = ctypes.windll.kernel32.GetVolumeInformationW(
-                root, buf, 261, None, None, None, None, 0
-            )
-        except OSError:
-            continue
-        if ok and buf.value.upper() == UF2_VOLUME_LABEL:
+        label = _volume_label(root)
+        if label in known:
             return root
-    return None
+        if fallback is None:
+            try:
+                if (os.path.isfile(os.path.join(root, "INFO_UF2.TXT"))
+                        and os.path.isfile(os.path.join(root, "INDEX.HTM"))):
+                    fallback = root
+            except OSError:
+                pass
+    return fallback
 
 
 def list_devices():

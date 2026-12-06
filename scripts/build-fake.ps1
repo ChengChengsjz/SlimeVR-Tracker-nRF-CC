@@ -1,5 +1,6 @@
 ﻿param(
-    [switch]$Pristine
+    [switch]$Pristine,
+    [switch]$SdLayout   # 构建给带 SoftDevice 的 UF2 bootloader（应用基址 0x26000）
 )
 
 # 编译排障专用固件（假传感器数据：三相加速度 / 45° 斜轴陀螺仪 / XY 平面磁力计）
@@ -34,7 +35,9 @@ $westArgs += 'SlimeVR-Tracker-nRF'
 $westArgs += '--'
 $westArgs += "-DBOARD_ROOT=$APP"
 $westArgs += '-DCMAKE_EXPORT_COMPILE_COMMANDS=OFF'
-$westArgs += '-DOVERLAY_CONFIG=prj_fake.conf'
+$overlay = 'prj_fake.conf'
+if ($SdLayout) { $overlay = 'prj_fake.conf;prj_sd.conf' }
+$westArgs += "-DOVERLAY_CONFIG=$overlay"
 
 Write-Host "[fake-build] board = $BOARD" -ForegroundColor Magenta
 
