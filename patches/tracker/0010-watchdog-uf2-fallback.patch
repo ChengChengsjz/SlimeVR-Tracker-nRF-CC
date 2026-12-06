@@ -62,10 +62,10 @@ index cc2bc81..7dfa29d 100644
  	return 0;
 diff --git a/src/system/watchdog.c b/src/system/watchdog.c
 new file mode 100644
-index 0000000..98537f5
+index 0000000..bfdc33f
 --- /dev/null
 +++ b/src/system/watchdog.c
-@@ -0,0 +1,127 @@
+@@ -0,0 +1,149 @@
 +/*
 +	SlimeVR Code is placed under the MIT license
 +	Copyright (c) 2025 SlimeVR Contributors
@@ -102,29 +102,50 @@ index 0000000..98537f5
 +static uint8_t reset_count;
 +static bool healthy;
 +
++/* 启动令牌：不依赖 bootloader 是否保留 RESETREAS/GPREGRET2。
++ * RAM 在软复位后不被清零，用一对魔数判断"上一次启动有没有走到健康状态"。
++ */
++#define WDT_TOKEN_MAGIC  0x57445431u /* "WDT1" */
++#define WDT_TOKEN_BOOT   0x424f4f54u /* "BOOT" */
++#define WDT_TOKEN_ALIVE  0x414c4956u /* "ALIV" */
++
++static __noinit uint32_t wdt_token_magic;
++static __noinit uint32_t wdt_token;
++static __noinit uint8_t wdt_faults;
++
 +void watchdog_boot_check(bool dog_reset)
 +{
-+	reset_count = (uint8_t)(NRF_POWER->GPREGRET2 & 0xFF);
++	bool known = (wdt_token_magic == WDT_TOKEN_MAGIC);
++	bool dirty = known && (wdt_token == WDT_TOKEN_BOOT);
++
++	if (dirty) {
++		wdt_faults++;
++	} else {
++		wdt_faults = 0; /* 干净启动（上电/正常重启/关机） */
++	}
++	wdt_token_magic = WDT_TOKEN_MAGIC;
++	wdt_token = WDT_TOKEN_BOOT;
 +
 +	if (dog_reset) {
-+		reset_count++;
-+		NRF_POWER->GPREGRET2 = reset_count;
-+		LOG_WRN("Watchdog reset %u/%u", reset_count, WDT_RESET_THRESHOLD);
-+
-+		if (reset_count >= WDT_RESET_THRESHOLD) {
-+			/* Clear the counter before leaving so the bootloader -> app
-+			 * transition does not immediately re-enter DFU. */
-+			NRF_POWER->GPREGRET2 = 0;
-+			NRF_POWER->GPREGRET = DFU_MAGIC_UF2_RESET;
-+			k_msleep(20);
-+			LOG_ERR("Repeated watchdog resets, entering UF2 bootloader");
-+			sys_reboot(SYS_REBOOT_COLD);
-+		}
-+	} else {
-+		/* Clean boot (power on, pin reset, DFU return): forget old faults. */
-+		NRF_POWER->GPREGRET2 = 0;
-+		reset_count = 0;
++		LOG_WRN("Watchdog reset %u/%u", (unsigned)wdt_faults, WDT_RESET_THRESHOLD);
 +	}
++
++	if (wdt_faults >= WDT_RESET_THRESHOLD) {
++		/* 连续多次没能跑到健康状态：交给 UF2 引导，保证还能刷写 */
++		wdt_faults = 0;
++		wdt_token = WDT_TOKEN_ALIVE;
++		NRF_POWER->GPREGRET = DFU_MAGIC_UF2_RESET;
++		k_msleep(20);
++		LOG_ERR("Repeated resets before healthy state, entering UF2 bootloader");
++		sys_reboot(SYS_REBOOT_COLD);
++	}
++}
++
++void watchdog_mark_clean(void)
++{
++	wdt_faults = 0;
++	wdt_token_magic = WDT_TOKEN_MAGIC;
++	wdt_token = WDT_TOKEN_ALIVE;
 +}
 +
 +int watchdog_start(void)
@@ -167,6 +188,7 @@ index 0000000..98537f5
 +	/* A long, healthy run means the boot was fine: drop the fault counter so
 +	 * a single later hang does not push us into the bootloader. */
 +	if (!healthy && k_uptime_get() > WDT_CLEAR_AFTER_MS) {
++		watchdog_mark_clean();
 +		healthy = true;
 +		if (reset_count) {
 +			reset_count = 0;
@@ -193,13 +215,12 @@ index 0000000..98537f5
 +}
 +
 +K_THREAD_DEFINE(watchdog_thread_id, 512, watchdog_thread, NULL, NULL, NULL, 14, 0, 0);
-\ No newline at end of file
 diff --git a/src/system/watchdog.h b/src/system/watchdog.h
 new file mode 100644
-index 0000000..f4cf50d
+index 0000000..0c1cf19
 --- /dev/null
 +++ b/src/system/watchdog.h
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,24 @@
 +/*
 +	SlimeVR Code is placed under the MIT license
 +	Copyright (c) 2025 SlimeVR Contributors
@@ -216,6 +237,9 @@ index 0000000..f4cf50d
 +
 +/* Start the hardware watchdog (no-op if the nRFX driver is unavailable). */
 +int watchdog_start(void);
++
++/* 标记本次启动已经健康结束（重启/关机前调用），避免被计入故障。 */
++void watchdog_mark_clean(void);
 +
 +/* Feed the watchdog; call from a thread that must keep running. */
 +void watchdog_feed(void);

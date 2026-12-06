@@ -1,5 +1,5 @@
 diff --git a/src/console.c b/src/console.c
-index 3c2df18..8baf0b2 100644
+index 3c2df18..bc13993 100644
 --- a/src/console.c
 +++ b/src/console.c
 @@ -5,6 +5,7 @@
@@ -28,7 +28,7 @@ index 3c2df18..8baf0b2 100644
  #if USB_EXISTS
  		char *line = console_getline();
  #else
-@@ -677,7 +682,11 @@ static void console_thread(void)
+@@ -677,7 +682,12 @@ static void console_thread(void)
  		else if (strcmp(argv[0], command_dfu) == 0)
  		{
  #if ADAFRUIT_BOOTLOADER
@@ -37,11 +37,12 @@ index 3c2df18..8baf0b2 100644
 +			 * processed by the power thread and never runs when the sensor or
 +			 * main loop is wedged, which forces a physical reset. */
 +			NRF_POWER->GPREGRET = 0x57; // DFU_MAGIC_UF2_RESET
++			watchdog_mark_clean(); /* 主动进 DFU 不算故障 */
 +			sys_reboot(SYS_REBOOT_COLD);
  #endif
  #if NRF5_BOOTLOADER
  			gpio_pin_configure(gpio_dev, 19, GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW);
-@@ -814,4 +823,4 @@ static void console_thread(void)
+@@ -814,4 +824,4 @@ static void console_thread(void)
  	}
  }
  

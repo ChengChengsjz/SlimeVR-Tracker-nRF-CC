@@ -1,5 +1,5 @@
 diff --git a/src/sensor/mag/QMC6309.c b/src/sensor/mag/QMC6309.c
-index 8a0b437..47ad9b7 100644
+index 8a0b437..fe7d460 100644
 --- a/src/sensor/mag/QMC6309.c
 +++ b/src/sensor/mag/QMC6309.c
 @@ -65,14 +65,27 @@ static uint8_t last_state = 0xff;
@@ -42,16 +42,20 @@ index 8a0b437..47ad9b7 100644
  	else if (ODR > 5)
  	{
  		MODR = ODR_10Hz;
-@@ -168,7 +186,7 @@ void qmc_mag_read(float m[3])
+@@ -168,16 +186,26 @@ void qmc_mag_read(float m[3])
  {
  	int err = 0;
  	uint8_t status = 0; // Always check DRDY
 -	int64_t timeout = (oneshot_trigger_time ? oneshot_trigger_time : k_uptime_get()) + 2; // 2ms timeout
-+	int64_t timeout = (oneshot_trigger_time ? oneshot_trigger_time : k_uptime_get()) + 10; // 10ms: one EXT read costs ~2ms through the IMU sensor hub
++	/* 5ms 预算：一次 EXT 事务约 1.5ms，low-noise 模式下整个循环只有 6ms，
++	 * 原来的 10ms 会吃掉两倍循环预算。 */
++	int64_t timeout = (oneshot_trigger_time ? oneshot_trigger_time : k_uptime_get()) + 5;
  	oneshot_trigger_time = 0;
  
  	do {
-@@ -177,7 +195,14 @@ void qmc_mag_read(float m[3])
+ 		err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_MAG, QMC6309_STAT_REG, &status);
++		k_usleep(200); /* 别把循环让给空转 */
+ 	}
  	while((status & STAT_DATA_RDY_MASK) == 0 && k_uptime_get() <= timeout);
  
  	if ((status & STAT_DATA_RDY_MASK) == 0) {

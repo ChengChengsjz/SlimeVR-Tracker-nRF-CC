@@ -1,5 +1,5 @@
 diff --git a/src/sensor/sensor.c b/src/sensor/sensor.c
-index 3a566e3..8666903 100644
+index 3a566e3..4c7b435 100644
 --- a/src/sensor/sensor.c
 +++ b/src/sensor/sensor.c
 @@ -31,8 +31,10 @@
@@ -49,28 +49,47 @@ index 3a566e3..8666903 100644
  			}
  		}
  	}
-@@ -382,6 +398,20 @@ int sensor_scan(void)
+@@ -382,6 +398,39 @@ int sensor_scan(void)
  	return 0;
  }
  
-+static struct k_work_delayable mag_rescan_work;
-+
++static void mag_rescan_handler(struct k_work *work);
++static K_WORK_DELAYABLE_DEFINE(mag_rescan_work, mag_rescan_handler);
++int sensor_request_scan(bool force); /* 定义在后面 */
 +static int mag_rescan_attempts;
++static K_SEM_DEFINE(mag_rescan_sem, 0, 1);
++
++/* 重扫放在专用线程：系统工作队列栈只有 256B，且不能在 handler 未返回时
++ * 重新 init 同一个 work。handler 只发信号，真正的工作在这里做。 */
++static void mag_rescan_thread(void *p1, void *p2, void *p3)
++{
++	ARG_UNUSED(p1);
++	ARG_UNUSED(p2);
++	ARG_UNUSED(p3);
++
++	while (true) {
++		k_sem_take(&mag_rescan_sem, K_FOREVER);
++		if (!mag_available && mag_rescan_attempts < 3) {
++			mag_rescan_attempts++;
++			LOG_INF("Magnetometer still missing, rescan %d/3", mag_rescan_attempts);
++			sensor_request_scan(true);
++		}
++	}
++}
++
++K_THREAD_DEFINE(mag_rescan_thread_id, 2048, mag_rescan_thread, NULL, NULL, NULL,
++		SENSOR_SCAN_THREAD_PRIORITY, 0, 0);
 +
 +static void mag_rescan_handler(struct k_work *work)
 +{
-+	if (!mag_available && mag_rescan_attempts < 3)
-+	{
-+		mag_rescan_attempts++;
-+		LOG_INF("Magnetometer still missing, rescan %d/3", mag_rescan_attempts);
-+		sensor_request_scan(true);
-+	}
++	ARG_UNUSED(work);
++	k_sem_give(&mag_rescan_sem); /* 真正的工作交给专用线程 */
 +}
 +
  static bool main_running = false;
  
  int sensor_request_scan(bool force)
-@@ -822,6 +852,15 @@ void sensor_loop(void)
+@@ -822,6 +871,14 @@ void sensor_loop(void)
  		set_status(SYS_STATUS_SENSOR_ERROR, true); // TODO: only handles general init error
  	else
  		main_ok = true;
@@ -79,14 +98,13 @@ index 3a566e3..8666903 100644
 +	{
 +		/* 冷启动时 EXT 磁力计扫描在 IMU 初始化之前，常常扫不到；
 +		 * IMU 初始化完成后延迟补扫一次。 */
-+		k_work_init_delayable(&mag_rescan_work, mag_rescan_handler);
-+		k_work_reschedule(&mag_rescan_work, K_MSEC(mag_rescan_attempts == 0 ? 800 : (mag_rescan_attempts == 1 ? 3000 : 6000)));
++			k_work_reschedule(&mag_rescan_work, K_MSEC(mag_rescan_attempts == 0 ? 800 : (mag_rescan_attempts == 1 ? 3000 : 6000)));
 +	}
 +#endif
  	while (1)
  	{
  		int64_t time_begin = k_uptime_get();
-@@ -1175,6 +1214,8 @@ void sensor_loop(void)
+@@ -1175,6 +1232,8 @@ void sensor_loop(void)
  		if (main_suspended) // TODO:
  			k_thread_suspend(&sensor_thread_id);
  
@@ -95,8 +113,3 @@ index 3a566e3..8666903 100644
  		main_running = true;
  	}
  }
-@@ -1217,3 +1258,4 @@ void main_imu_restart(void)
- 	if (main_ok) // only restart fusion if initialized
- 		sensor_fusion->init(gyro_actual_time, accel_actual_time, mag_actual_time);
- }
-+
