@@ -1,23 +1,21 @@
 diff --git a/src/sensor/imu/LSM6DSV.c b/src/sensor/imu/LSM6DSV.c
-index 110fb2c..bc8ba70 100644
+index 110fb2c..46b9c8a 100644
 --- a/src/sensor/imu/LSM6DSV.c
 +++ b/src/sensor/imu/LSM6DSV.c
-@@ -316,6 +316,14 @@ int lsm_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag_a
+@@ -316,6 +316,12 @@ int lsm_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag_a
  			break;
  
  		case SENSOR_EXT_MODE_I2CM_PROXY:
 +			// Sensor-hub transactions are triggered by accelerometer data-ready:
 +			// without a running accel ODR the hub never executes (reads return stale data).
 +			err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_CTRL1, 0x08); // XL high-performance, 480 Hz
-+		/* 记入簿记：之后 lsm_update_odr() 会发现与配置值不同并改回用户 ODR，
-+		 * 同时 FIFO 批率也随之更新，避免 BDR_XL > ODR_XL 的非法组合。 */
-+	last_accel_mode = OP_MODE_XL_HP; /* 与上面写入 CTRL1 的 0x08 = HP/480Hz 一致 */
-+		last_accel_odr = ODR_480Hz;
++			/* 不要改这里的簿记：hub 事务以 accel DRDY 为触发，把 ODR 交还给
++			 * lsm_update_odr() 降下来会让 hub 触发变慢、EXT 读大量超时（实测 75s 内 118 次 -EIO）。*/
 +			k_msleep(5);
  			// enable internal pull-up for auxiliary I2C
  			err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_IF_CFG, 0x58); // SHUB_PU_EN, INT H_LACTIVE active low, PP_OD open-drain
  			sensor_interface_ext_configure(&sensor_ext_lsm6dsv);
-@@ -332,74 +340,251 @@ int lsm_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag_a
+@@ -332,74 +338,251 @@ int lsm_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag_a
  	return err;
  }
  
