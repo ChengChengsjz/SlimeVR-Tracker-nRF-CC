@@ -91,8 +91,8 @@ MIT，见 `SlimeVR-Tracker-nRF/LICENSE-MIT`。
 再写入 NICENANO 盘并等待重启，适合连续刷多块板。
 ## 构建输出目录
 
-west 需要一个完整的 CMake 构建树（缓存、目标文件、sysbuild 中间产物），这个树放在 uild\.work\。
-uild\ 根目录只放最终产物，方便直接拿去刷写：
+west 需要一个完整的 CMake 构建树（缓存、目标文件、sysbuild 中间产物），这个树放在 build\.work\。
+build\ 根目录只放最终产物，方便直接拿去刷写：
 
 `
 build/
@@ -103,4 +103,4 @@ build/
 └─ .work/                              west 构建树（不要手动清理，除非要全量重编）
 `
 
-scripts\flash-menu.cmd 默认就刷 uild\latest.uf2。
+scripts\flash-menu.cmd 默认就刷 build\latest.uf2。
