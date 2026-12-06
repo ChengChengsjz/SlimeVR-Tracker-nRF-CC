@@ -75,3 +75,16 @@ powershell -File scripts\flash-tracker-uf2.ps1         # 刷入 NICENANO 盘
 ## 许可证
 
 MIT，见 `SlimeVR-Tracker-nRF/LICENSE-MIT`。
+## 快速刷写（交互式菜单）
+
+编译完成后，双击 scripts\flash-menu.cmd（或 !Firmware\tools\flash-menu.cmd）：
+
+`
+1) 刷入最新编译固件（自动进 UF2 并写入）
+2) 从列表选择固件刷入（也可直接把 .uf2 拖进窗口）
+3) 只进入 UF2 引导 / 查看当前状态
+4) 退出
+`
+
+它会自动找到 uild 下最新的 zephyr.uf2，必要时通过串口发 dfu 让 Tracker 进入 UF2 引导，
+再写入 NICENANO 盘并等待重启，适合连续刷多块板。

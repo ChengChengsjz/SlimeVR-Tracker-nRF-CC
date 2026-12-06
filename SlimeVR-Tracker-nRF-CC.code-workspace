@@ -1,151 +1,261 @@
-{
-    "folders": [
-        {
-            "path": "SlimeVR-Tracker-nRF",
-            "name": "Tracker"
-        },
-        {
-            "path": "patches",
-            "name": "Patches"
-        },
-        {
-            "path": "scripts",
-            "name": "Scripts"
-        },
-        {
-            "path": "docs",
-            "name": "Docs"
-        },
-        {
-            "path": "official_firmware",
-            "name": "Official (reference)"
-        }
-    ],
-    "settings": {
-        "files.associations": {
-            "*.dts": "devicetree",
-            "*.dtsi": "devicetree",
-            "*.overlay": "devicetree",
-            "*.keymap": "devicetree",
-            "Kconfig*": "kconfig",
-            "*.conf": "kconfig",
-            "*.yaml": "yaml",
-            "*.yml": "yaml",
-            "*.cmake": "cmake"
-        },
-        "search.exclude": {
-            "**/.west": true,
-            "**/.git": true,
-            "**/nrf": true,
-            "**/zephyr": true,
-            "**/modules": true,
-            "**/nrfxlib": true,
-            "**/bootloader": true,
-            "**/build": true,
-            "**/__pycache__": true,
-            "**/compile_commands.json": true,
-            "**/*.uf2": true,
-            "**/*.hex": true,
-            "**/*.bin": true
-        },
-        "files.watcherExclude": {
-            "**/.west/**": true,
-            "**/.git/objects/**": true,
-            "**/nrf/**": true,
-            "**/zephyr/**": true,
-            "**/modules/**": true,
-            "**/nrfxlib/**": true,
-            "**/bootloader/**": true,
-            "**/build/**": true
-        },
-        "files.eol": "\n",
-        "editor.rulers": [100],
-        "terminal.integrated.defaultProfile.windows": "PowerShell",
-        "cmake.configureOnOpen": false,
-        "cmake.configureOnEdit": false,
-        "C_Cpp.intelliSenseEngineFallback": "enabled",
-        "C_Cpp.default.cStandard": "c11",
-        "C_Cpp.default.cppStandard": "c++17",
-        "C_Cpp.default.intelliSenseMode": "windows-gcc-arm"
-    },
-    "extensions": {
-        "recommendations": [
-            "nordic-semiconductor.nrf-connect-extension-pack",
-            "nordic-semiconductor.nrf-connect",
-            "nordic-semiconductor.nrf-devicetree",
-            "nordic-semiconductor.nrf-kconfig",
-            "nordic-semiconductor.nrf-terminal",
-            "ms-vscode.cpptools",
-            "ms-vscode.cpptools-extension-pack",
-            "ms-vscode.cmake-tools",
-            "trond-snekvik.kconfig-lang",
-            "EditorConfig.EditorConfig",
-            "ms-vscode.vscode-serial-monitor"
-        ]
-    },
-    "tasks": {
-        "version": "2.0.0",
-        "tasks": [
-            {
-                "label": "SlimeVR: 编译 Tracker (官方+补丁)",
-                "type": "shell",
-                "command": "powershell",
-                "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "build-official.ps1"],
-                "options": { "cwd": "${workspaceFolder:Scripts}" },
-                "group": { "kind": "build", "isDefault": true },
-                "problemMatcher": ["$gcc"],
-                "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
-            },
-            {
-                "label": "SlimeVR: 全量重编 (Pristine)",
-                "type": "shell",
-                "command": "powershell",
-                "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "build-official.ps1", "-Pristine"],
-                "options": { "cwd": "${workspaceFolder:Scripts}" },
-                "group": "build",
-                "problemMatcher": ["$gcc"],
-                "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
-            },
-            {
-                "label": "SlimeVR: 应用/检查补丁",
-                "type": "shell",
-                "command": "powershell",
-                "args": [
-                    "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "apply-patches.ps1",
-                    "-RepoDir", "${workspaceFolder:Tracker}",
-                    "-PatchDir", "${workspaceFolder:Patches}/tracker"
+﻿{
+    "folders":  [
+                    {
+                        "path":  "SlimeVR-Tracker-nRF",
+                        "name":  "Tracker"
+                    },
+                    {
+                        "path":  "patches",
+                        "name":  "Patches"
+                    },
+                    {
+                        "path":  "scripts",
+                        "name":  "Scripts"
+                    },
+                    {
+                        "path":  "docs",
+                        "name":  "Docs"
+                    },
+                    {
+                        "path":  "official_firmware",
+                        "name":  "Official (reference)"
+                    }
                 ],
-                "options": { "cwd": "${workspaceFolder:Scripts}" },
-                "problemMatcher": [],
-                "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
-            },
-            {
-                "label": "SlimeVR: 更新官方并编译",
-                "type": "shell",
-                "command": "powershell",
-                "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "update-official.ps1"],
-                "options": { "cwd": "${workspaceFolder:Scripts}" },
-                "problemMatcher": ["$gcc"],
-                "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
-            },
-            {
-                "label": "SlimeVR: 刷入 Tracker (UF2)",
-                "type": "shell",
-                "command": "powershell",
-                "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "flash-tracker-uf2.ps1"],
-                "options": { "cwd": "${workspaceFolder:Scripts}" },
-                "problemMatcher": [],
-                "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
-            },
-            {
-                "label": "SlimeVR: 打开串口监视",
-                "type": "shell",
-                "command": "powershell",
-                "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "serial-monitor.ps1"],
-                "options": { "cwd": "${workspaceFolder:Scripts}" },
-                "problemMatcher": [],
-                "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
-            }
-        ]
-    }
+    "settings":  {
+                     "files.associations":  {
+                                                "*.dts":  "devicetree",
+                                                "*.dtsi":  "devicetree",
+                                                "*.overlay":  "devicetree",
+                                                "*.keymap":  "devicetree",
+                                                "Kconfig*":  "kconfig",
+                                                "*.conf":  "kconfig",
+                                                "*.yaml":  "yaml",
+                                                "*.yml":  "yaml",
+                                                "*.cmake":  "cmake"
+                                            },
+                     "search.exclude":  {
+                                            "**/.west":  true,
+                                            "**/.git":  true,
+                                            "**/nrf":  true,
+                                            "**/zephyr":  true,
+                                            "**/modules":  true,
+                                            "**/nrfxlib":  true,
+                                            "**/bootloader":  true,
+                                            "**/build":  true,
+                                            "**/__pycache__":  true,
+                                            "**/compile_commands.json":  true,
+                                            "**/*.uf2":  true,
+                                            "**/*.hex":  true,
+                                            "**/*.bin":  true
+                                        },
+                     "files.watcherExclude":  {
+                                                  "**/.west/**":  true,
+                                                  "**/.git/objects/**":  true,
+                                                  "**/nrf/**":  true,
+                                                  "**/zephyr/**":  true,
+                                                  "**/modules/**":  true,
+                                                  "**/nrfxlib/**":  true,
+                                                  "**/bootloader/**":  true,
+                                                  "**/build/**":  true
+                                              },
+                     "files.eol":  "\n",
+                     "editor.rulers":  [
+                                           100
+                                       ],
+                     "terminal.integrated.defaultProfile.windows":  "PowerShell",
+                     "cmake.configureOnOpen":  false,
+                     "cmake.configureOnEdit":  false,
+                     "C_Cpp.intelliSenseEngineFallback":  "enabled",
+                     "C_Cpp.default.cStandard":  "c11",
+                     "C_Cpp.default.cppStandard":  "c++17",
+                     "C_Cpp.default.intelliSenseMode":  "windows-gcc-arm"
+                 },
+    "extensions":  {
+                       "recommendations":  [
+                                               "nordic-semiconductor.nrf-connect-extension-pack",
+                                               "nordic-semiconductor.nrf-connect",
+                                               "nordic-semiconductor.nrf-devicetree",
+                                               "nordic-semiconductor.nrf-kconfig",
+                                               "nordic-semiconductor.nrf-terminal",
+                                               "ms-vscode.cpptools",
+                                               "ms-vscode.cpptools-extension-pack",
+                                               "ms-vscode.cmake-tools",
+                                               "trond-snekvik.kconfig-lang",
+                                               "EditorConfig.EditorConfig",
+                                               "ms-vscode.vscode-serial-monitor"
+                                           ]
+                   },
+    "tasks":  {
+                  "version":  "2.0.0",
+                  "tasks":  [
+                                {
+                                    "label":  "SlimeVR: 编译 Tracker (官方+补丁)",
+                                    "type":  "shell",
+                                    "command":  "powershell",
+                                    "args":  [
+                                                 "-NoProfile",
+                                                 "-ExecutionPolicy",
+                                                 "Bypass",
+                                                 "-File",
+                                                 "build-official.ps1"
+                                             ],
+                                    "options":  {
+                                                    "cwd":  "${workspaceFolder:Scripts}"
+                                                },
+                                    "group":  {
+                                                  "kind":  "build",
+                                                  "isDefault":  true
+                                              },
+                                    "problemMatcher":  [
+                                                           "$gcc"
+                                                       ],
+                                    "presentation":  {
+                                                         "reveal":  "always",
+                                                         "panel":  "dedicated",
+                                                         "clear":  true
+                                                     }
+                                },
+                                {
+                                    "label":  "SlimeVR: 全量重编 (Pristine)",
+                                    "type":  "shell",
+                                    "command":  "powershell",
+                                    "args":  [
+                                                 "-NoProfile",
+                                                 "-ExecutionPolicy",
+                                                 "Bypass",
+                                                 "-File",
+                                                 "build-official.ps1",
+                                                 "-Pristine"
+                                             ],
+                                    "options":  {
+                                                    "cwd":  "${workspaceFolder:Scripts}"
+                                                },
+                                    "group":  "build",
+                                    "problemMatcher":  [
+                                                           "$gcc"
+                                                       ],
+                                    "presentation":  {
+                                                         "reveal":  "always",
+                                                         "panel":  "dedicated",
+                                                         "clear":  true
+                                                     }
+                                },
+                                {
+                                    "label":  "SlimeVR: 应用/检查补丁",
+                                    "type":  "shell",
+                                    "command":  "powershell",
+                                    "args":  [
+                                                 "-NoProfile",
+                                                 "-ExecutionPolicy",
+                                                 "Bypass",
+                                                 "-File",
+                                                 "apply-patches.ps1",
+                                                 "-RepoDir",
+                                                 "${workspaceFolder:Tracker}",
+                                                 "-PatchDir",
+                                                 "${workspaceFolder:Patches}/tracker"
+                                             ],
+                                    "options":  {
+                                                    "cwd":  "${workspaceFolder:Scripts}"
+                                                },
+                                    "problemMatcher":  [
+
+                                                       ],
+                                    "presentation":  {
+                                                         "reveal":  "always",
+                                                         "panel":  "dedicated",
+                                                         "clear":  true
+                                                     }
+                                },
+                                {
+                                    "label":  "SlimeVR: 更新官方并编译",
+                                    "type":  "shell",
+                                    "command":  "powershell",
+                                    "args":  [
+                                                 "-NoProfile",
+                                                 "-ExecutionPolicy",
+                                                 "Bypass",
+                                                 "-File",
+                                                 "update-official.ps1"
+                                             ],
+                                    "options":  {
+                                                    "cwd":  "${workspaceFolder:Scripts}"
+                                                },
+                                    "problemMatcher":  [
+                                                           "$gcc"
+                                                       ],
+                                    "presentation":  {
+                                                         "reveal":  "always",
+                                                         "panel":  "dedicated",
+                                                         "clear":  true
+                                                     }
+                                },
+                                {
+                                    "label":  "SlimeVR: 刷入 Tracker (UF2)",
+                                    "type":  "shell",
+                                    "command":  "powershell",
+                                    "args":  [
+                                                 "-NoProfile",
+                                                 "-ExecutionPolicy",
+                                                 "Bypass",
+                                                 "-File",
+                                                 "flash-tracker-uf2.ps1"
+                                             ],
+                                    "options":  {
+                                                    "cwd":  "${workspaceFolder:Scripts}"
+                                                },
+                                    "problemMatcher":  [
+
+                                                       ],
+                                    "presentation":  {
+                                                         "reveal":  "always",
+                                                         "panel":  "dedicated",
+                                                         "clear":  true
+                                                     }
+                                },
+                                {
+                                    "label":  "SlimeVR: 打开串口监视",
+                                    "type":  "shell",
+                                    "command":  "powershell",
+                                    "args":  [
+                                                 "-NoProfile",
+                                                 "-ExecutionPolicy",
+                                                 "Bypass",
+                                                 "-File",
+                                                 "serial-monitor.ps1"
+                                             ],
+                                    "options":  {
+                                                    "cwd":  "${workspaceFolder:Scripts}"
+                                                },
+                                    "problemMatcher":  [
+
+                                                       ],
+                                    "presentation":  {
+                                                         "reveal":  "always",
+                                                         "panel":  "dedicated",
+                                                         "clear":  true
+                                                     }
+                                },
+                                {
+                                    "label":  "SlimeVR: 快速刷写菜单",
+                                    "type":  "shell",
+                                    "command":  "cmd",
+                                    "args":  [
+                                                 "/c",
+                                                 "flash-menu.cmd"
+                                             ],
+                                    "options":  {
+                                                    "cwd":  "${workspaceFolder:Scripts}"
+                                                },
+                                    "problemMatcher":  [
+
+                                                       ],
+                                    "presentation":  {
+                                                         "reveal":  "always",
+                                                         "panel":  "dedicated",
+                                                         "clear":  true
+                                                     }
+                                }
+                            ]
+              }
 }
