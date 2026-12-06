@@ -1,4 +1,13 @@
-# SlimeVR nRF 固件：GUI 完整流程（实测截图版）
+# SlimeVR nRF 固件：nRF Connect 侧边栏 GUI 流程（截图版）
+
+> **本文的唯一职责**：演示在 **nRF Connect for VS Code 侧边栏**里点按钮完成
+> 「加构建配置 → 编译 → 烧录」的界面操作。
+>
+> 命令行的等效做法见 [编译与烧录指南.md](编译与烧录指南.md)；
+> 工具链路径与环境见 [编译环境.md](编译环境.md)；
+> 日常刷写建议直接用工具
+> [`SlimeVR-nRF-Tool\README.md`](file:///E:/Project/SlimeVR/SlimeVR-nRF-Tool/README.md)，
+> 比这里的手动拖拽更省事。
 
 > 全部截图来自 2026-12-05 01:5x 的实际操作，窗口 2560×1440、VS Code 最大化、Profile `SlimeVR-nRF`。
 > 环境：`E:\Project\SlimeVR\!Firmware\SlimeVR-Tracker-nRF-CC` · NCS v3.4.3 工具链 `PR-32277`。
