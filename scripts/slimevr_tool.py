@@ -540,8 +540,8 @@ class App(tk.Tk):
         else:
             self._connect()
 
-    def _connect(self):
-        port = self._selected_port()
+    def _connect(self, port=None):
+        port = port or self._selected_port()
         if not port:
             messagebox.showwarning(APP_NAME, "没有可用串口。请插上设备并确认类型选择正确。")
             return
@@ -833,18 +833,37 @@ class App(tk.Tk):
         self._ui_queue.put(("reconnect", (target, serial_hint)))
 
     def _reconnect_to(self, port, serial_hint=""):
-        """把下拉框切到指定端口并连接（UI 线程调用）。"""
+        """刷写后重连：直接在设备列表里按序列号/端口找，找到就连，不依赖下拉框。
+
+        设备重新枚举时状态会闪变（出现->消失->再出现），端口号也可能变，
+        所以这里以 list_devices() 的实时结果为准，并保留重试。
+        """
         if self.session:
             self._disconnect()
+
+        target = None
+        for _ in range(20):  # 最多约 10 秒
+            devs = list_devices()
+            if serial_hint:
+                target = next((d[0] for d in devs if d[3] == serial_hint), None)
+            if not target:
+                target = next((d[0] for d in devs if d[0] == port), None)
+            if target:
+                break
+            time.sleep(0.5)
+
+        if not target:
+            ports = ", ".join(d[0] for d in list_devices()) or "无"
+            self._log("重连失败：没等到目标设备（当前串口: %s）。请手动点「连接」。" % ports, "err")
+            return
+
         self._refresh_ports(force=True)
+        # 下拉框里有就顺手选中，保证界面显示与实际连接一致
         for idx, label in enumerate(self.port_combo["values"]):
-            if str(label).split()[0] == port or (serial_hint and serial_hint in str(label)):
+            if str(label).split()[0] == target:
                 self.port_combo.current(idx)
                 break
-        else:
-            self._log("下拉框里没有 %s，可能端口号变了；请手动选择。" % port, "err")
-            return
-        self._connect()
+        self._connect(target)
 
     def _flash_worker(self, uf2):
         port = self.connected_port or self._selected_port()
@@ -956,6 +975,94 @@ def cli_main(argv) -> int:
         for port, kind, desc, sn in devs:
             print("%-8s %-9s %s %s" % (port, kind, desc, sn))
         return 0
+
+    if "--flash" in argv:
+        i = argv.index("--flash")
+        if i + 1 >= len(argv):
+            print("--flash 后需要 uf2 路径", file=sys.stderr)
+            return 2
+        uf2 = argv[i + 1]
+        if not os.path.isfile(uf2):
+            print("找不到固件: %s" % uf2, file=sys.stderr)
+            return 2
+
+        port = None
+        if "--port" in argv:
+            j = argv.index("--port")
+            if j + 1 < len(argv):
+                port = argv[j + 1]
+        if not port:
+            tr = [d for d in list_devices() if d[1] == "tracker"]
+            if len(tr) == 1:
+                port = tr[0][0]
+            elif tr:
+                print("检测到多个 tracker，请用 --port 指定: %s" % ", ".join(d[0] for d in tr))
+                return 2
+        serial_hint = next((d[3] for d in list_devices() if d[0] == port), "")
+        print("目标: %s (%s)  固件: %s" % (port or "UF2 盘", serial_hint or "-", os.path.basename(uf2)))
+
+        vol = find_uf2_volume()
+        if not vol:
+            if not port:
+                print("没有串口也没有 UF2 盘", file=sys.stderr)
+                return 1
+            try:
+                ser = serial.Serial(port, BAUD, timeout=0.2, write_timeout=1.0)
+                ser.dtr = True
+                time.sleep(0.4)
+                ser.write(b"\r\ndfu\r\n")
+                ser.flush()
+                time.sleep(0.3)
+                ser.close()
+                print("已发送 dfu")
+            except Exception as exc:
+                print("发送 dfu 失败: %s" % exc, file=sys.stderr)
+                return 1
+            deadline = time.time() + 40
+            while time.time() < deadline and not vol:
+                vol = find_uf2_volume()
+                if not vol:
+                    time.sleep(0.3)
+        if not vol:
+            print("没等到 NICENANO 盘", file=sys.stderr)
+            return 1
+
+        print("UF2: %s，写入中…" % vol)
+        try:
+            with open(uf2, "rb") as src, open(os.path.join(vol, "zephyr.uf2"), "wb") as dst:
+                dst.write(src.read())
+        except Exception as exc:
+            print("写入失败: %s" % exc, file=sys.stderr)
+            return 1
+
+        deadline = time.time() + 40
+        while time.time() < deadline:
+            if not find_uf2_volume():
+                print("刷写完成")
+                break
+            time.sleep(0.3)
+        else:
+            print("盘符仍在（需手动重新插拔）", file=sys.stderr)
+            return 1
+
+        # 等设备重新枚举
+        print("等待设备重新枚举…")
+        deadline = time.time() + 30
+        found = None
+        while time.time() < deadline:
+            devs = list_devices()
+            if serial_hint:
+                found = next((d[0] for d in devs if d[3] == serial_hint), None)
+            if not found and port:
+                found = next((d[0] for d in devs if d[0] == port), None)
+            if found:
+                break
+            time.sleep(0.4)
+        if found:
+            print("设备已恢复: %s" % found)
+            return 0
+        print("没等到设备恢复（可手动插拔）", file=sys.stderr)
+        return 1
 
     if "--takeover-port" in argv:
         i = argv.index("--takeover-port")

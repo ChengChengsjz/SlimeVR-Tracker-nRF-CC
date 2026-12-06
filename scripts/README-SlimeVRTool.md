@@ -79,6 +79,7 @@ SlimeVRTool.exe --port COM30 "info;pkts"   # 多条命令用 ; 分隔
 | `--seconds <n>` | 每条命令发送后收集输出的秒数（默认 5） |
 | `--raw` | 保留 ANSI 颜色码 |
 | `--takeover-port <COMx>` | 强制释放该 COM 的占用（禁用/启用设备，需管理员） |
+| `--flash <uf2> [--port COMx]` | 无界面刷写：进 DFU → 写盘 → 等设备重新枚举 |
 
 不带参数时启动图形界面。exe 以**控制台模式**打包，GUI 启动时会自动隐藏
 自带控制台窗口，所以图形界面看不出区别，而命令行模式的 stdout 正常可用
