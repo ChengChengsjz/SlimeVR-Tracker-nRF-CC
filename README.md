@@ -35,7 +35,8 @@ SlimeVR-Tracker-nRF-CC/
 1. 用 VSCode 打开 `SlimeVR-Tracker-nRF-CC.code-workspace`
 2. `Ctrl+Shift+B` 运行 **「SlimeVR: 编译 Tracker (官方+补丁)」**
 3. 产物：`build\latest.uf2`（另存一份带时间戳的 `SlimeVR-Tracker-nRF_<时间>.uf2` 和 `latest.hex`）
-4. 让 Tracker 进入 UF2 引导（串口发 `dfu` / 双击复位），运行 **「SlimeVR: 刷入 Tracker (UF2)」**
+4. 运行 **「SlimeVR: 打开刷写工具」**（即 `scripts\SlimeVRTool.exe`），
+   在 GUI 里选择固件点「刷入所选固件」；它会自动通过串口发 `dfu` 让 Tracker 进 UF2 引导
 
 命令行等价：
 
@@ -43,7 +44,8 @@ SlimeVR-Tracker-nRF-CC/
 powershell -File scripts\build-official.ps1            # 增量编译
 powershell -File scripts\build-official.ps1 -Pristine  # 全量重编
 powershell -File scripts\update-official.ps1           # 拉官方最新 + 打补丁 + 编译
-powershell -File scripts\SlimeVRTool.exe         # 刷入 NICENANO 盘
+scripts\SlimeVRTool.exe --list                  # 列出串口设备
+scripts\SlimeVRTool.exe --port COM30 info        # 命令行发指令（详见 scripts\README-SlimeVRTool.md）
 ```
 
 ## 补丁集（patches/tracker）
@@ -75,23 +77,21 @@ powershell -File scripts\SlimeVRTool.exe         # 刷入 NICENANO 盘
 ## 许可证
 
 MIT，见 `SlimeVR-Tracker-nRF/LICENSE-MIT`。
-## 快速刷写（交互式菜单）
+## 刷写（GUI 工具）
 
-编译完成后，双击 scripts\SlimeVRTool.exe（或 !Firmware\tools\SlimeVRTool.exe）：
+编译完成后，双击 `scripts\SlimeVRTool.exe`：
 
-`
-1) 刷入最新编译固件（自动进 UF2 并写入）
-2) 从列表选择固件刷入（也可直接把 .uf2 拖进窗口）
-3) 只进入 UF2 引导 / 查看当前状态
-4) 退出
-`
+- 顶部按 VID/PID 自动区分 **Tracker**（`1209:7692`）/ **Receiver**（`1209:7690`），串口列表每秒刷新
+- 「设备命令」区提供常用指令按钮：`Info` / `包计数` / `四元数` / `自检` / `硬件诊断` / `引脚自检` / `重启` / `进入 DFU` 等
+- 刷写流程自动完成：串口发 `dfu` → 等 `NICENANO` 盘出现 → 写入 → 等设备重启
+- 串口被别的程序占用（`PermissionError(13)`）时，点连接按钮旁的 **「强制抢占」**
+  会把该 COM 对应的设备在 PnP 层禁用再启用，强制打断占用者（需管理员，会自动提权）
+- 也支持命令行模式：`SlimeVRTool.exe --list` / `--port COM30 pintest`，详见 `scripts\README-SlimeVRTool.md`
 
-它会自动找到 uild 下最新的 zephyr.uf2，必要时通过串口发 dfu 让 Tracker 进入 UF2 引导，
-再写入 NICENANO 盘并等待重启，适合连续刷多块板。
 ## 构建输出目录
 
 west 需要一个完整的 CMake 构建树（缓存、目标文件、sysbuild 中间产物），这个树放在 build\.work\。
-build\ 根目录只放最终产物，方便直接拿去刷写：
+`build\` 根目录只放最终产物，方便直接拿去刷写：
 
 `
 build/

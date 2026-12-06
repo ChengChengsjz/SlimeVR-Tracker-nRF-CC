@@ -507,6 +507,32 @@ class App(tk.Tk):
         return label.split()[0]
 
     # ---------------- 连接 ----------------
+    def _force_takeover(self):
+        """清除指定 COM 的占用：把该串口设备禁用再启用。"""
+        port = self._selected_port() or self.connected_port
+        if not port:
+            messagebox.showwarning(APP_NAME, "先选择一个串口。")
+            return
+        if not messagebox.askyesno(
+                APP_NAME,
+                "将对 %s 做「禁用 -> 启用」设备操作，强制打断所有占用者。\n\n"
+                "正在使用该串口的程序会立刻断开。继续吗？" % port):
+            return
+        if not is_admin():
+            if relaunch_elevated(port):
+                self._log("已请求管理员权限执行抢占，请在 UAC 对话框确认；"
+                          "完成后重新点「连接」。", "sys")
+            else:
+                self._log("需要管理员权限才能强制抢占，请右键以管理员身份运行本程序。", "err")
+            return
+        self._log("正在强制释放 %s …" % port, "sys")
+        ok, msg = takeover_com(port)
+        if ok:
+            self._log("已重建串口设备（%s），占用已清除，可以重新连接。" % msg, "sys")
+            self._refresh_ports(force=True)
+        else:
+            self._log("抢占失败: %s" % msg, "err")
+
     def _toggle_connect(self):
         if self.session and self.session.is_open:
             self._disconnect()
@@ -984,13 +1010,29 @@ def main():
     argv = sys.argv[1:]
     if argv:
         raise SystemExit(cli_main(argv))
-    _hide_console()
     if serial is None:
+        _hide_console()
         root = tk.Tk()
         root.withdraw()
         messagebox.showerror(APP_NAME, "缺少 pyserial，请先运行：\n\npip install pyserial")
         return
-    App().mainloop()
+    try:
+        app = App()
+    except Exception:
+        # 初始化失败时把控制台留着，并把 traceback 也弹出来，
+        # 否则 --console 打包 + 自动隐藏窗口会导致"双击没反应"。
+        import traceback
+
+        traceback.print_exc()
+        try:
+            root = tk.Tk()
+            root.withdraw()
+            messagebox.showerror(APP_NAME, "启动失败：\n\n" + traceback.format_exc(limit=3))
+        except Exception:
+            pass
+        return
+    _hide_console()
+    app.mainloop()
 
 
 if __name__ == "__main__":
