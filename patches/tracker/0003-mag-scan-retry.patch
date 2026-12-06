@@ -1,5 +1,5 @@
 diff --git a/src/sensor/sensor.c b/src/sensor/sensor.c
-index 3a566e3..ba443d5 100644
+index 3a566e3..f865a6e 100644
 --- a/src/sensor/sensor.c
 +++ b/src/sensor/sensor.c
 @@ -31,6 +31,7 @@
@@ -40,7 +40,7 @@ index 3a566e3..ba443d5 100644
  				sensor_mag_dev_reg = 0xFF;
  			}
 +			/* 磁力计挂在 IMU 的 I2C 主控后面，上电后需要一点时间才会应答；只扫一次时冷启动常读回 0x00，这里重试几次。 */
-+			for (int attempt = 0; attempt < 3 && mag_id < 0; attempt++)
++      for (int attempt = 0; attempt < 10 && mag_id < 0; attempt++)
 +			{
 +				if (attempt > 0)
 +				{
