@@ -9,16 +9,19 @@ index 0000000..80fd6f6
 +	status = "okay";
 +};
 diff --git a/prj.conf b/prj.conf
-index c5bbe4f..9667e17 100644
+index c5bbe4f..ce896e3 100644
 --- a/prj.conf
 +++ b/prj.conf
-@@ -140,3 +140,4 @@ CONFIG_BASE64=y
+@@ -140,3 +140,7 @@ CONFIG_BASE64=y
  #CONFIG_ISR_TABLES_LOCAL_DECLARATION=y
  
  #CONFIG_USE_IMU_TIMEOUT=n
 +
++
++# 硬件看门狗（卡死复位 + 连续复位回退 UF2）
++CONFIG_WATCHDOG=y
 diff --git a/src/main.c b/src/main.c
-index cc2bc81..d4d8f00 100644
+index cc2bc81..7dfa29d 100644
 --- a/src/main.c
 +++ b/src/main.c
 @@ -25,6 +25,7 @@
@@ -49,32 +52,32 @@ index cc2bc81..d4d8f00 100644
  #if BUTTON_EXISTS
  	if (CONFIG_0_SETTINGS_READ(CONFIG_0_IGNORE_RESET))
  		reset_pin_reset = false;
-@@ -124,6 +131,8 @@ int main(void)
+@@ -124,6 +131,7 @@ int main(void)
  			sys_user_shutdown();
  	}
  
-+	watchdog_start();
 +
  	sys_reset_mode(reset_mode);
  
  	return 0;
 diff --git a/src/system/watchdog.c b/src/system/watchdog.c
 new file mode 100644
-index 0000000..de8430e
+index 0000000..98537f5
 --- /dev/null
 +++ b/src/system/watchdog.c
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,127 @@
 +/*
 +	SlimeVR Code is placed under the MIT license
 +	Copyright (c) 2025 SlimeVR Contributors
 +
 +	Watchdog with UF2 bootloader fallback.
 +
-+	If the firmware hangs hard enough that the watchdog fires repeatedly, the
-+	tracker would normally stay bricked until someone physically unplugs it.
-+	Instead, count consecutive watchdog resets in GPREGRET2 (retained across
-+	soft resets) and, once the threshold is reached, request the Adafruit UF2
-+	bootloader and reboot, so the device is flashable over USB again.
++	A dedicated heartbeat thread feeds the hardware watchdog, so a hang in any
++	other thread (sensor loop, console, power) eventually resets the tracker.
++	Consecutive watchdog resets are counted in GPREGRET2, which survives soft
++	resets; once the threshold is reached the device asks the Adafruit UF2
++	bootloader to come up on the next boot, so it stays flashable over USB
++	without a physical unplug.
 +*/
 +
 +#include "watchdog.h"
@@ -82,20 +85,22 @@ index 0000000..de8430e
 +#include <zephyr/kernel.h>
 +#include <zephyr/logging/log.h>
 +#include <zephyr/sys/reboot.h>
++#include <zephyr/drivers/watchdog.h>
 +#include <hal/nrf_power.h>
-+
-+#if defined(CONFIG_NRFX_WDT)
-+#include <nrfx_wdt.h>
-+#endif
 +
 +LOG_MODULE_REGISTER(watchdog, LOG_LEVEL_INF);
 +
 +#define WDT_TIMEOUT_MS      8000
 +#define WDT_RESET_THRESHOLD 3
 +#define WDT_CLEAR_AFTER_MS  60000
++#define WDT_FEED_PERIOD_MS  1000
 +#define DFU_MAGIC_UF2_RESET 0x57
 +
++static const struct device *const wdt_dev = DEVICE_DT_GET(DT_NODELABEL(wdt0));
++static int wdt_channel = -1;
++static bool wdt_ready;
 +static uint8_t reset_count;
++static bool healthy;
 +
 +void watchdog_boot_check(bool dog_reset)
 +{
@@ -122,54 +127,76 @@ index 0000000..de8430e
 +	}
 +}
 +
-+#if defined(CONFIG_NRFX_WDT)
-+static nrfx_wdt_t wdt = NRFX_WDT_INSTANCE(0);
-+static nrfx_wdt_channel_id wdt_channel;
-+static bool wdt_started;
-+#endif
-+
-+void watchdog_start(void)
++int watchdog_start(void)
 +{
-+#if defined(CONFIG_NRFX_WDT)
-+	nrfx_wdt_config_t config = {
-+		.reload_value = WDT_TIMEOUT_MS,
-+		.behaviour = NRFX_WDT_BEHAVIOUR_RUN_SLEEP,
++	if (wdt_ready) {
++		return 0;
++	}
++	if (!device_is_ready(wdt_dev)) {
++		LOG_ERR("Watchdog device not ready");
++		return -ENODEV;
++	}
++
++	struct wdt_timeout_cfg cfg = {
++		.flags = WDT_FLAG_RESET_SOC,
++		.window = { .min = 0, .max = WDT_TIMEOUT_MS },
++		.callback = NULL,
 +	};
-+	nrfx_err_t err = nrfx_wdt_init(&wdt, &config, NULL);
-+	if (err != NRFX_SUCCESS) {
-+		LOG_ERR("Watchdog init failed (%d)", err);
-+		return;
++	wdt_channel = wdt_install_timeout(wdt_dev, &cfg);
++	if (wdt_channel < 0) {
++		LOG_ERR("Watchdog install failed (%d)", wdt_channel);
++		return wdt_channel;
 +	}
-+	err = nrfx_wdt_channel_alloc(&wdt, &wdt_channel);
-+	if (err != NRFX_SUCCESS) {
-+		LOG_ERR("Watchdog channel alloc failed (%d)", err);
-+		return;
++	/* 调试器挂起时也暂停计数，避免调试时被狗咬；睡眠中继续跑 */
++	if (wdt_setup(wdt_dev, WDT_OPT_PAUSE_HALTED_BY_DBG) < 0) {
++		LOG_ERR("Watchdog setup failed");
++		return -EIO;
 +	}
-+	nrfx_wdt_enable(&wdt);
-+	wdt_started = true;
-+#endif
++	wdt_ready = true;
++	LOG_INF("Watchdog started (%d ms)", WDT_TIMEOUT_MS);
++	return 0;
 +}
 +
 +void watchdog_feed(void)
 +{
-+#if defined(CONFIG_NRFX_WDT)
-+	if (!wdt_started) {
++	if (!wdt_ready) {
 +		return;
 +	}
-+	nrfx_wdt_channel_feed(&wdt, wdt_channel);
++	wdt_feed(wdt_dev, wdt_channel);
 +
 +	/* A long, healthy run means the boot was fine: drop the fault counter so
 +	 * a single later hang does not push us into the bootloader. */
-+	if (reset_count && k_uptime_get() > WDT_CLEAR_AFTER_MS) {
-+		reset_count = 0;
-+		NRF_POWER->GPREGRET2 = 0;
++	if (!healthy && k_uptime_get() > WDT_CLEAR_AFTER_MS) {
++		healthy = true;
++		if (reset_count) {
++			reset_count = 0;
++			NRF_POWER->GPREGRET2 = 0;
++		}
 +	}
-+#endif
 +}
++
++/* 心跳线程：优先级低于业务线程，但永远不会因为业务逻辑阻塞而停摆。 */
++static void watchdog_thread(void *p1, void *p2, void *p3)
++{
++	ARG_UNUSED(p1);
++	ARG_UNUSED(p2);
++	ARG_UNUSED(p3);
++
++	k_msleep(1500); /* 给启动/传感器扫描留出窗口 */
++	if (watchdog_start() != 0) {
++		return;
++	}
++	while (true) {
++		watchdog_feed();
++		k_msleep(WDT_FEED_PERIOD_MS);
++	}
++}
++
++K_THREAD_DEFINE(watchdog_thread_id, 512, watchdog_thread, NULL, NULL, NULL, 14, 0, 0);
 \ No newline at end of file
 diff --git a/src/system/watchdog.h b/src/system/watchdog.h
 new file mode 100644
-index 0000000..ab60f3d
+index 0000000..f4cf50d
 --- /dev/null
 +++ b/src/system/watchdog.h
 @@ -0,0 +1,21 @@
@@ -188,10 +215,9 @@ index 0000000..ab60f3d
 +void watchdog_boot_check(bool dog_reset);
 +
 +/* Start the hardware watchdog (no-op if the nRFX driver is unavailable). */
-+void watchdog_start(void);
++int watchdog_start(void);
 +
 +/* Feed the watchdog; call from a thread that must keep running. */
 +void watchdog_feed(void);
 +
 +#endif /* WATCHDOG_H */
-\ No newline at end of file

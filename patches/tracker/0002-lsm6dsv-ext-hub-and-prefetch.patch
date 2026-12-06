@@ -1,5 +1,5 @@
 diff --git a/src/sensor/imu/LSM6DSV.c b/src/sensor/imu/LSM6DSV.c
-index 110fb2c..4dc45bc 100644
+index 110fb2c..810d676 100644
 --- a/src/sensor/imu/LSM6DSV.c
 +++ b/src/sensor/imu/LSM6DSV.c
 @@ -316,6 +316,10 @@ int lsm_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag_a
@@ -13,7 +13,7 @@ index 110fb2c..4dc45bc 100644
  			// enable internal pull-up for auxiliary I2C
  			err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_IF_CFG, 0x58); // SHUB_PU_EN, INT H_LACTIVE active low, PP_OD open-drain
  			sensor_interface_ext_configure(&sensor_ext_lsm6dsv);
-@@ -332,74 +336,238 @@ int lsm_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag_a
+@@ -332,74 +336,251 @@ int lsm_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag_a
  	return err;
  }
  
@@ -79,7 +79,17 @@ index 110fb2c..4dc45bc 100644
  	uint8_t status = 0;
 -	int64_t timeout = k_uptime_get() + 10;
 -	while ((status & 0x80) && k_uptime_get() < timeout) // WR_ONCE_DONE
--		err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_STATUS_MASTER, &status);
++	int err = lsm_ext_page(false);
++	k_usleep(LSM6DSV_SHUB_BOOT_US);
++	err |= lsm_ext_page(true);
++	/* 上一条 epoch 可能刚好在收尾，残留的 ENDOP/NACK 并不代表故障：
++	 * 多复位并重读几次，只有标志持续存在才判定为真错误。 */
++	for (int attempt = 0; attempt < 3; attempt++) {
++		err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_STATUS_MASTER, &status); /* drain */
++		err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_MASTER_CONFIG, LSM6DSV_RST_MASTER_REGS);
++		err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_MASTER_CONFIG, 0x00);
++		status = 0;
+ 		err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_STATUS_MASTER, &status);
 -	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_MASTER_CONFIG, 0x00); // disable I2C master
 -	k_usleep(300);
 -	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_FUNC_CFG_ACCESS, 0x00); // switch to normal registers
@@ -87,18 +97,16 @@ index 110fb2c..4dc45bc 100644
 -	{
 -		LOG_ERR("Write timeout");
 -		return -1;
-+	int err = lsm_ext_page(false);
-+	k_usleep(LSM6DSV_SHUB_BOOT_US);
-+	err |= lsm_ext_page(true);
-+	err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_STATUS_MASTER, &status); /* drain */
-+	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_MASTER_CONFIG, LSM6DSV_RST_MASTER_REGS);
-+	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_MASTER_CONFIG, 0x00);
-+	status = 0;
-+	err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_STATUS_MASTER, &status);
-+	if (!err && (status & (LSM6DSV_SENS_HUB_ENDOP | LSM6DSV_WR_ONCE_DONE | LSM6DSV_SHUB_NACK_MASK))) {
-+		return -EIO;
++		if (err) {
++			return err;
++		}
++		if (!(status & (LSM6DSV_SENS_HUB_ENDOP | LSM6DSV_WR_ONCE_DONE | LSM6DSV_SHUB_NACK_MASK))) {
++			return 0;
++		}
++		k_usleep(LSM6DSV_SHUB_SETTLE_US);
  	}
- 	return err;
+-	return err;
++	return -EIO;
  }
  
 -int lsm_ext_write_read(const uint8_t addr, const uint8_t *write_buf, size_t num_write, uint8_t *read_buf, size_t num_read)
@@ -267,6 +275,7 @@ index 110fb2c..4dc45bc 100644
 +	ext_pf.active = false;
 +	lsm_ext_page(true);
 +	ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_MASTER_CONFIG, 0x00);
++	k_usleep(LSM6DSV_SHUB_SETTLE_US); /* 让刚停下的 epoch 收尾 */
 +	lsm_ext_page(false);
 +}
 +
@@ -286,6 +295,10 @@ index 110fb2c..4dc45bc 100644
 +		if (lsm_ext_prefetch_read(read_buf, (uint8_t)num_read) == 0) {
 +			return 0;
 +		}
++		lsm_ext_prefetch_stop();
++	} else if (ext_pf.active) {
++		/* 请求的是另一个寄存器（例如 STAT）：必须先停掉预取，
++		 * 否则 hub 停摆后输出寄存器保持旧值，下一次数据读会拿到冻结数据。 */
 +		lsm_ext_prefetch_stop();
 +	}
 +
