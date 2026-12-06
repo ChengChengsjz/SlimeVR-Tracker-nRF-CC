@@ -1,19 +1,21 @@
 diff --git a/src/selftest/fake.c b/src/selftest/fake.c
 new file mode 100644
-index 0000000..f090b39
+index 0000000..61f5fc7
 --- /dev/null
 +++ b/src/selftest/fake.c
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,58 @@
 +/*
 +	SlimeVR Code is placed under the MIT license
 +	Copyright (c) 2025 SlimeVR Contributors
 +
 +	排障用假数据：
-+	- 加速度：三相正弦（相位各差 120°），模拟"三相交流电"式的三轴波动
-+	- 陀螺仪：绕 XZ 平面 45° 斜轴匀速旋转（模拟"斜 45° 平面旋转"）
-+	- 磁力计：在垂直于 Z 轴的 XY 平面内旋转（模拟"垂直于 XYZ 轴平面的平面旋转"）
++	- 陀螺仪：绕 XZ 平面 45° 斜轴匀速旋转
++	- 加速度：重力方向**跟随同一个旋转**（物理自洽），再叠加三轴 120° 相位差的正弦波动
++	- 磁力计：在垂直于旋转轴的平面内旋转
 +
-+	所有值都随时间连续变化，SlimeVR 里应能看到 tracker 有规律地转动/摆动。
++	关键点：加速度的重力方向必须和陀螺仪积分出来的姿态一致。如果重力方向固定，
++	VQF 会用加速度把陀螺仪的旋转"纠正"回去，导致姿态几乎不动（SlimeVR 看起来
++	不旋转）。这里用旋转矩阵把世界系重力 [0,0,1] 变换到体系，保证物理自洽。
 +*/
 +
 +#include "fake.h"
@@ -30,24 +32,30 @@ index 0000000..f090b39
 +	/* 用运行时间驱动，保证连续变化 */
 +	float t = (float)k_uptime_get_32() / 1000.0f; /* 秒 */
 +
-+	/* 三相加速度：幅值 0.5 g，0.5 Hz，相位 0/120/240 度 */
-+	/* 三相加速度：三轴各差 120° 的正弦波动，并在 Z 轴叠加 1g 重力。
-+	 * 纯三相正弦的矢量和为 0（没有"上"方向），VQF 拿不到重力基准会融合
-+	 * 失效 —— 表现为 SlimeVR 只收到注册包、收不到姿态，显示"连接超时"。 */
-+	const float A = 0.5f;
-+	const float w_acc = 2.0f * M_PI * 0.5f;
-+	a[0] = A * sinf(w_acc * t);
-+	a[1] = A * sinf(w_acc * t + 2.0f * M_PI / 3.0f);
-+	a[2] = 1.0f + A * sinf(w_acc * t + 4.0f * M_PI / 3.0f);
-+
-+	/* 陀螺仪：绕 XZ 平面 45° 斜轴匀速旋转，1 rad/s */
-+	const float omega = 1.0f;
++	/* 旋转轴：XZ 平面 45°，角速度 1.5 rad/s */
 +	const float s = 0.70710678f; /* sin45 = cos45 */
-+	g[0] = s * omega;
-+	g[1] = 0.0f;
-+	g[2] = s * omega;
++	const float omega = 1.5f;
++	const float angle = omega * t;
++	const float c = cosf(angle);
++	const float sn = sinf(angle);
 +
-+	/* 磁力计：在 XY 平面（垂直于 Z）内旋转，0.2 Hz，幅值 40 µT */
++	/* 陀螺仪：绕该轴匀速旋转。
++	 * 注意 data_process 的陀螺仪单位是 **deg/s**（见 sensor.h 注释 "g, deg/s"），
++	 * 不是 rad/s —— 之前直接给 rad/s 导致融合只按 1.5°/s 旋转，几乎看不出来。 */
++	const float rad2deg = 57.2957795f;
++	g[0] = s * omega * rad2deg;
++	g[1] = 0.0f;
++	g[2] = s * omega * rad2deg;
++
++	/* 加速度：世界系重力 [0,0,1] 在体系下的分量（绕轴 a=(s,0,s) 旋转 -angle），
++	 * 再叠加幅值 0.15g 的三相波动（120° 相位差）。 */
++	const float osc = 0.15f;
++	const float w_acc = 2.0f * M_PI * 0.5f;
++	a[0] = 0.5f * (1.0f - c) + osc * sinf(w_acc * t);
++	a[1] = s * sn + osc * sinf(w_acc * t + 2.0f * M_PI / 3.0f);
++	a[2] = c + 0.5f * (1.0f - c) + osc * sinf(w_acc * t + 4.0f * M_PI / 3.0f);
++
++	/* 磁力计：在垂直于 Z 的 XY 平面内旋转，0.2 Hz，幅值 40 µT */
 +	const float M = 40.0f;
 +	const float th = 2.0f * M_PI * 0.2f * t;
 +	m[0] = M * cosf(th);
