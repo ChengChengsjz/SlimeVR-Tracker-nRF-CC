@@ -1,32 +1,46 @@
 diff --git a/src/selftest/pintest.c b/src/selftest/pintest.c
 new file mode 100644
-index 0000000..d24aa29
+index 0000000..b2c9725
 --- /dev/null
 +++ b/src/selftest/pintest.c
-@@ -0,0 +1,160 @@
+@@ -0,0 +1,258 @@
 +/*
 +	SlimeVR Code is placed under the MIT license
 +	Copyright (c) 2025 SlimeVR Contributors
 +
 +	Sensor interface pin integrity test (pintest)
 +
-+	Purpose: before soldering an IMU, verify that the nRF52840 pins routed to the
-+	sensor are physically intact. The diagnostic firmware (fake IMU) bypasses the
-+	sensor interface entirely, so it cannot prove these pins are good.
++	目的：在 IMU 焊上去之前，先确认 nRF52840 通向传感器模块的那几根引脚本体
++	是好的。排障固件（假 IMU）完全绕过传感器接口，所以推理上无法证明这些引脚
++	没坏。
 +
-+	Method:
-+	  drive test:  drive high -> read back 0  => shorted to GND or driver damaged
-+	               drive low  -> read back 1  => shorted to VCC
-+	  pull test:   pull-up   -> read back 0   => external short to GND
-+	               pull-down -> read back 1   => external short to VCC
-+	  pairwise:    drive pin A high, pull others down, any other pin reading 1
-+	               indicates a short between the two.
++	传感器接口一共 8 根（见 promicro_uf2_stackedspi.dts）：
 +
-+	Notes:
-+	- Tests the pin and its pad. With an IMU soldered, the chip's ESD diodes and
-+	  input leakage affect the readback; results are cleanest with no IMU fitted.
-+	- The pins are taken away from the SPI peripheral. Reboot afterwards.
-+	- Pin mapping must match promicro_uf2_stackedspi.dts.
++	  信号脚（push-pull，严格判定）
++	    P0.11 MISO   P0.24 MOSI   P0.22 SCK
++	    P1.00 CS     P0.02 INT
++
++	  电源/时钟脚（开漏/开源，语义不同，只做"单向能力"判定）
++	    P0.17 VCC    open-source，给传感器供电使能
++	    P0.20 GND    open-drain，把传感器地拉低
++	    P1.11 CLK    open-drain，给传感器输出时钟
++
++	为什么电源/时钟脚不能按信号脚那样判？
++	- 开漏（open-drain）只能主动拉低，"输出高"其实是释放（高阻）。用
++	  "驱动高读回 1"去判它必然误报。
++	- 开漏脚释放后能否读到 1，取决于外部是否有下拉：传感器已焊上时，
++	  GND/CLK 焊盘可能被模块/板级地线拉住，读到 0 属于正常，不能算故障。
++	- 反过来，绝不能用推挽方式"驱动高"去测 GND 脚 —— 那等于把传感器地
++	  接到 3V3，可能损伤芯片。
++
++	安全约定：
++	- 信号脚：推挽驱动 + 回读、上拉/下拉回读、两两短路。
++	- VCC 脚：只允许 open-source 驱动高 / 释放到下拉。
++	- GND、CLK：只允许 open-drain 拉低 / 释放到上拉。
++
++	注意事项：
++	- 测试会把引脚从 SPI 外设手里抢走，测完必须 reboot。
++	- 结果在 IMU 未焊接时最准确。
 +*/
 +
 +#include "pintest.h"
@@ -35,25 +49,48 @@ index 0000000..d24aa29
 +#include <zephyr/drivers/gpio.h>
 +#include <string.h>
 +
++#define MODE_PUSH 0 /* 普通信号脚 */
++#define MODE_OD   1 /* open-drain：只能拉低 */
++#define MODE_OS   2 /* open-source：只能推高 */
++
 +struct pin_desc {
 +	const char *name;
 +	const struct device *port;
 +	gpio_pin_t pin;
++	int mode;
 +};
 +
 +static const struct device *port0;
 +static const struct device *port1;
 +
-+static struct pin_desc pins[5];
-+static const int pin_count = 5;
++static struct pin_desc pins[8];
++static const int pin_count = 8;
 +
-+/* Readback of an output pin requires the input buffer to be enabled as well. */
 +#define OUT_HIGH (GPIO_OUTPUT | GPIO_OUTPUT_INIT_HIGH | GPIO_INPUT)
 +#define OUT_LOW  (GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW | GPIO_INPUT)
++#define OD_LOW   (GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW | GPIO_OPEN_DRAIN | GPIO_INPUT)
++#define OS_HIGH  (GPIO_OUTPUT | GPIO_OUTPUT_INIT_HIGH | GPIO_OPEN_SOURCE | GPIO_INPUT)
 +
-+static void report_pin(const struct pin_desc *d, int hi, int lo, int pu, int pd, int *fail)
++static void test_push(const struct pin_desc *d, int *fail)
 +{
++	int hi, lo, pu, pd;
 +	bool ok = true;
++
++	gpio_pin_configure(d->port, d->pin, OUT_HIGH);
++	k_busy_wait(100);
++	hi = gpio_pin_get_raw(d->port, d->pin);
++
++	gpio_pin_configure(d->port, d->pin, OUT_LOW);
++	k_busy_wait(100);
++	lo = gpio_pin_get_raw(d->port, d->pin);
++
++	gpio_pin_configure(d->port, d->pin, GPIO_INPUT | GPIO_PULL_UP);
++	k_busy_wait(300);
++	pu = gpio_pin_get_raw(d->port, d->pin);
++
++	gpio_pin_configure(d->port, d->pin, GPIO_INPUT | GPIO_PULL_DOWN);
++	k_busy_wait(300);
++	pd = gpio_pin_get_raw(d->port, d->pin);
 +
 +	printk("%s: driveH=%d driveL=%d pullup=%d pulldn=%d\n", d->name, hi, lo, pu, pd);
 +
@@ -67,7 +104,6 @@ index 0000000..d24aa29
 +		}
 +		ok = false;
 +	}
-+
 +	if (!(pu == 1 && pd == 0)) {
 +		if (pu == 0 && pd == 0) {
 +			printk("  -> FAIL: pull-up reads 0 (external short to GND)\n");
@@ -78,7 +114,6 @@ index 0000000..d24aa29
 +		}
 +		ok = false;
 +	}
-+
 +	if (ok) {
 +		printk("  -> OK\n");
 +	} else {
@@ -86,53 +121,75 @@ index 0000000..d24aa29
 +	}
 +}
 +
-+void pintest_run(void)
++/* 开漏：只判"能否拉低"和"拉低能否释放" */
++static void test_open_drain(const struct pin_desc *d, int *fail)
 +{
-+	port0 = DEVICE_DT_GET(DT_NODELABEL(gpio0));
-+	port1 = DEVICE_DT_GET(DT_NODELABEL(gpio1));
++	int low, rel;
++	bool ok = true;
 +
-+	if (!device_is_ready(port0) || !device_is_ready(port1)) {
-+		printk("\n[pintest] GPIO driver not ready\n");
-+		return;
++	gpio_pin_configure(d->port, d->pin, OD_LOW);
++	k_busy_wait(200);
++	low = gpio_pin_get_raw(d->port, d->pin);
++
++	gpio_pin_configure(d->port, d->pin, GPIO_INPUT | GPIO_PULL_UP);
++	k_busy_wait(300);
++	rel = gpio_pin_get_raw(d->port, d->pin);
++
++	printk("%s: odLow=%d released=%d\n", d->name, low, rel);
++	if (low != 0) {
++		printk("  -> FAIL: open-drain cannot pull the line low (pin damaged)\n");
++		ok = false;
 +	}
-+
-+	pins[0] = (struct pin_desc){"P0.11 MISO", port0, 11};
-+	pins[1] = (struct pin_desc){"P0.24 MOSI", port0, 24};
-+	pins[2] = (struct pin_desc){"P0.22 SCK ", port0, 22};
-+	pins[3] = (struct pin_desc){"P1.00 CS  ", port1, 0};
-+	pins[4] = (struct pin_desc){"P0.02 INT ", port0, 2};
-+
-+	printk("\n===== sensor pin integrity test =====\n");
-+	printk("note: cleanest with no IMU fitted; a soldered chip loads the pads\n");
-+
-+	int fail = 0;
-+	for (int i = 0; i < pin_count; i++) {
-+		int hi, lo, pu, pd;
-+
-+		gpio_pin_configure(pins[i].port, pins[i].pin, OUT_HIGH);
-+		k_busy_wait(100);
-+		hi = gpio_pin_get_raw(pins[i].port, pins[i].pin);
-+
-+		gpio_pin_configure(pins[i].port, pins[i].pin, OUT_LOW);
-+		k_busy_wait(100);
-+		lo = gpio_pin_get_raw(pins[i].port, pins[i].pin);
-+
-+		gpio_pin_configure(pins[i].port, pins[i].pin, GPIO_INPUT | GPIO_PULL_UP);
-+		k_busy_wait(300);
-+		pu = gpio_pin_get_raw(pins[i].port, pins[i].pin);
-+
-+		gpio_pin_configure(pins[i].port, pins[i].pin, GPIO_INPUT | GPIO_PULL_DOWN);
-+		k_busy_wait(300);
-+		pd = gpio_pin_get_raw(pins[i].port, pins[i].pin);
-+
-+		report_pin(&pins[i], hi, lo, pu, pd, &fail);
++	if (rel == 0) {
++		printk("  -> info: stays low after release (module/board ground on this pad) - normal when soldered\n");
 +	}
++	if (ok) {
++		printk("  -> OK (open-drain, low-drive verified)\n");
++	} else {
++		(*fail)++;
++	}
++}
 +
-+	printk("\n-- pairwise short check --\n");
++/* 开源：只判"能否推高"和"推高能否释放" */
++static void test_open_source(const struct pin_desc *d, int *fail)
++{
++	int high, rel;
++	bool ok = true;
++
++	gpio_pin_configure(d->port, d->pin, OS_HIGH);
++	k_busy_wait(200);
++	high = gpio_pin_get_raw(d->port, d->pin);
++
++	gpio_pin_configure(d->port, d->pin, GPIO_INPUT | GPIO_PULL_DOWN);
++	k_busy_wait(300);
++	rel = gpio_pin_get_raw(d->port, d->pin);
++
++	printk("%s: osHigh=%d released=%d\n", d->name, high, rel);
++	if (high != 1) {
++		printk("  -> FAIL: open-source cannot drive the line high (pin damaged or shorted to GND)\n");
++		ok = false;
++	}
++	if (rel == 1) {
++		printk("  -> info: stays high after release (external pull-up) - normal when soldered\n");
++	}
++	if (ok) {
++		printk("  -> OK (open-source, high-drive verified)\n");
++	} else {
++		(*fail)++;
++	}
++}
++
++/* 只对信号脚做两两短路（电源脚之间互测会互相干扰） */
++static void test_pairwise(void)
++{
 +	bool short_found = false;
++
 +	for (int i = 0; i < pin_count; i++) {
++		if (pins[i].mode != MODE_PUSH) {
++			continue;
++		}
 +		for (int j = 0; j < pin_count; j++) {
-+			if (i != j) {
++			if (i != j && pins[j].mode == MODE_PUSH) {
 +				gpio_pin_configure(pins[j].port, pins[j].pin,
 +						   GPIO_INPUT | GPIO_PULL_DOWN);
 +			}
@@ -140,7 +197,7 @@ index 0000000..d24aa29
 +		gpio_pin_configure(pins[i].port, pins[i].pin, OUT_HIGH);
 +		k_busy_wait(300);
 +		for (int j = 0; j < pin_count; j++) {
-+			if (i == j) {
++			if (i == j || pins[j].mode != MODE_PUSH) {
 +				continue;
 +			}
 +			if (gpio_pin_get_raw(pins[j].port, pins[j].pin) == 1) {
@@ -154,34 +211,54 @@ index 0000000..d24aa29
 +	if (!short_found) {
 +		printk("  no pin-to-pin short found\n");
 +	}
++}
 +
-+	printk("\n[result] single-pin failures: %d/%d\n", fail, pin_count);
++void pintest_run(void)
++{
++	port0 = DEVICE_DT_GET(DT_NODELABEL(gpio0));
++	port1 = DEVICE_DT_GET(DT_NODELABEL(gpio1));
++
++	if (!device_is_ready(port0) || !device_is_ready(port1)) {
++		printk("\n[pintest] GPIO driver not ready\n");
++		return;
++	}
++
++	pins[0] = (struct pin_desc){"P0.11 MISO", port0, 11, MODE_PUSH};
++	pins[1] = (struct pin_desc){"P0.24 MOSI", port0, 24, MODE_PUSH};
++	pins[2] = (struct pin_desc){"P0.22 SCK ", port0, 22, MODE_PUSH};
++	pins[3] = (struct pin_desc){"P1.00 CS  ", port1, 0, MODE_PUSH};
++	pins[4] = (struct pin_desc){"P0.02 INT ", port0, 2, MODE_PUSH};
++	pins[5] = (struct pin_desc){"P0.17 VCC ", port0, 17, MODE_OS};
++	pins[6] = (struct pin_desc){"P0.20 GND ", port0, 20, MODE_OD};
++	pins[7] = (struct pin_desc){"P1.11 CLK ", port1, 11, MODE_OD};
++
++	printk("\n===== sensor pin integrity test (8 pins) =====\n");
++	printk("note: cleanest with no IMU fitted; a soldered chip loads the pads\n");
++
++	int fail = 0;
++	for (int i = 0; i < pin_count; i++) {
++		switch (pins[i].mode) {
++		case MODE_OD:
++			test_open_drain(&pins[i], &fail);
++			break;
++		case MODE_OS:
++			test_open_source(&pins[i], &fail);
++			break;
++		default:
++			test_push(&pins[i], &fail);
++			break;
++		}
++	}
++
++	printk("\n-- pairwise short check (signal pins only) --\n");
++	test_pairwise();
++
++	printk("\n[result] failures: %d/%d\n", fail, pin_count);
 +	if (fail == 0) {
-+		printk("[result] pin bodies OK. If the IMU still reads no ID, the IMU chip is at fault.\n");
++		printk("[result] all pins OK. If the IMU still reads no ID, the IMU chip is at fault.\n");
 +	} else {
 +		printk("[result] bad pin(s) detected. fix pads/soldering before replacing the IMU.\n");
 +	}
 +	printk("[note] pins are now plain GPIO - run reboot to restore SPI\n");
 +	printk("===== pintest end =====\n\n");
 +}
-diff --git a/src/selftest/pintest.h b/src/selftest/pintest.h
-new file mode 100644
-index 0000000..cd44b86
---- /dev/null
-+++ b/src/selftest/pintest.h
-@@ -0,0 +1,15 @@
-+/*
-+	SlimeVR Code is placed under the MIT license
-+	Copyright (c) 2025 SlimeVR Contributors
-+
-+	传感器接口引脚自检
-+*/
-+
-+#ifndef PINTEST_H
-+#define PINTEST_H
-+
-+/* 对 SPI/CS/INT 引脚做驱动回读 + 上拉下拉 + 两两短路检测。
-+ * 调用后引脚被占用为 GPIO，必须 reboot 才能恢复 SPI。 */
-+void pintest_run(void);
-+
-+#endif /* PINTEST_H */

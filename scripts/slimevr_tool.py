@@ -317,6 +317,7 @@ class App(tk.Tk):
         self.takeover_btn = ttk.Button(top, text="强制抢占", width=10,
                                         command=self._force_takeover)
         self.connect_btn.pack(side="left", padx=8)
+        self.takeover_btn.pack(side="left")
 
         self.status_var = tk.StringVar(value="未连接")
         ttk.Label(top, textvariable=self.status_var, foreground="#0a7").pack(side="left", padx=6)
