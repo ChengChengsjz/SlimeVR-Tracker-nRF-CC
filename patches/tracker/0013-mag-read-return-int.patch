@@ -270,6 +270,73 @@ index 5ee0afb..817d3e7 100644
  float mmc_temp_read(float bias[3]);
  
  void mmc_mag_process(uint8_t *raw_m, float m[3]);
+diff --git a/src/sensor/mag/QMC6309.c b/src/sensor/mag/QMC6309.c
+index 8a0b437..f59a02f 100644
+--- a/src/sensor/mag/QMC6309.c
++++ b/src/sensor/mag/QMC6309.c
+@@ -127,6 +127,11 @@ int qmc_update_odr(float time, float *actual_time)
+ 		MODR = ODR_50Hz;
+ 		time = 1.f / 50;
+ 	}
++	else if (ODR > 10)
++	{
++		MODR = ODR_50Hz;
++		time = 1.f / 50;
++	}
+ 	else if (ODR > 5)
+ 	{
+ 		MODR = ODR_10Hz;
+@@ -164,21 +169,27 @@ void qmc_mag_oneshot(void)
+ 		LOG_ERR("Communication error");
+ }
+ 
+-void qmc_mag_read(float m[3])
++int qmc_mag_read(float m[3])
+ {
+ 	int err = 0;
+ 	uint8_t status = 0; // Always check DRDY
+-	int64_t timeout = (oneshot_trigger_time ? oneshot_trigger_time : k_uptime_get()) + 2; // 2ms timeout
++	/* 5ms 预算：一次 EXT 事务约 1.5ms，low-noise 模式下整个循环只有 6ms，
++	 * 原来的 10ms 会吃掉两倍循环预算。 */
++	int64_t timeout = (oneshot_trigger_time ? oneshot_trigger_time : k_uptime_get()) + 5;
+ 	oneshot_trigger_time = 0;
+ 
+ 	do {
+-		err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_MAG, QMC6309_STAT_REG, &status);
++		err = ssi_reg_read_byte(SENSOR_INTERFACE_DEV_MAG, QMC6309_STAT_REG, &status);
+ 	}
+-	while((status & STAT_DATA_RDY_MASK) == 0 && k_uptime_get() <= timeout);
++	while(!err && (status & STAT_DATA_RDY_MASK) == 0 && k_uptime_get() <= timeout);
+ 
+-	if ((status & STAT_DATA_RDY_MASK) == 0) {
+-		LOG_WRN("Data not ready");
+-		return;
++	if (err || (status & STAT_DATA_RDY_MASK) == 0) {
++		static int64_t last_warn;
++		if (k_uptime_get() - last_warn > 5000) {
++			last_warn = k_uptime_get();
++			LOG_WRN("Data not ready: STAT(0x09)=0x%02X", status);
++		}
++		return -1; // 保留上次数据，快速失败
+ 	}
+ 
+ 	if (status & STAT_OVERFLOW_MASK) // check overflow flag
+@@ -195,10 +206,13 @@ void qmc_mag_read(float m[3])
+ 		lastOvfl = 0;
+ 	}
+ 	uint8_t rawData[6];
+-	err |= ssi_burst_read(SENSOR_INTERFACE_DEV_MAG, QMC6309_OUTX_L_REG, rawData, 6);
+-	if (err)
++	err = ssi_burst_read(SENSOR_INTERFACE_DEV_MAG, QMC6309_OUTX_L_REG, rawData, 6);
++	if (err) {
+ 		LOG_ERR("Communication error");
++		return -1; // 不处理未初始化数据
++	}
+ 	qmc_mag_process(rawData, m);
++	return 0;
+ }
+ 
+ void qmc_mag_process(uint8_t *raw_m, float m[3])
 diff --git a/src/sensor/mag/QMC6309.h b/src/sensor/mag/QMC6309.h
 index 3dcd199..b985894 100644
 --- a/src/sensor/mag/QMC6309.h

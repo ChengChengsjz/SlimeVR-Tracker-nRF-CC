@@ -1,5 +1,5 @@
 diff --git a/src/console.c b/src/console.c
-index 3c2df18..3c58076 100644
+index 3c2df18..b1778ab 100644
 --- a/src/console.c
 +++ b/src/console.c
 @@ -7,6 +7,7 @@
@@ -32,17 +32,21 @@ index 3c2df18..3c58076 100644
  static void print_info(void)
  {
  	print_board();
-@@ -537,6 +546,9 @@ static void console_thread(void)
+@@ -537,6 +546,13 @@ static void console_thread(void)
  
  	const char command_info[] = "info";
  	const char command_uptime[] = "uptime";
 +	const char command_diag[] = "diag";
 +	const char command_selftest[] = "selftest";
++	extern uint32_t connection_packet_counts[8];
++
++extern uint8_t connection_get_server_protocol(void);
 +	const char command_quat[] = "quat";
++	const char command_pkts[] = "pkts";
  	const char command_reboot[] = "reboot";
  	const char command_shutdown[] = "shutdown";
  	const char command_battery[] = "battery";
-@@ -601,6 +613,20 @@ static void console_thread(void)
+@@ -601,6 +617,27 @@ static void console_thread(void)
  		{
  			print_info();
  		}
@@ -54,6 +58,13 @@ index 3c2df18..3c58076 100644
 +		{
 +			selftest_run();
 +		}
++		else if (strcmp(argv[0], command_pkts) == 0)
++		{
++			printk("pkt counts: ");
++			for (int i = 0; i < 8; i++)
++				printk("t%d=%u ", i, connection_packet_counts[i]);
++			printk("server_protocol=%u\n", connection_get_server_protocol());
++		}
 +		else if (strcmp(argv[0], command_quat) == 0)
 +		{
 +			float q[4];
@@ -63,7 +74,7 @@ index 3c2df18..3c58076 100644
  		else if (strcmp(argv[0], command_uptime) == 0)
  		{
  			uint64_t uptime = k_uptime_ticks();
-@@ -677,7 +703,8 @@ static void console_thread(void)
+@@ -677,7 +714,8 @@ static void console_thread(void)
  		else if (strcmp(argv[0], command_dfu) == 0)
  		{
  #if ADAFRUIT_BOOTLOADER
@@ -73,7 +84,7 @@ index 3c2df18..3c58076 100644
  #endif
  #if NRF5_BOOTLOADER
  			gpio_pin_configure(gpio_dev, 19, GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW);
-@@ -814,4 +841,4 @@ static void console_thread(void)
+@@ -814,4 +852,4 @@ static void console_thread(void)
  	}
  }
  

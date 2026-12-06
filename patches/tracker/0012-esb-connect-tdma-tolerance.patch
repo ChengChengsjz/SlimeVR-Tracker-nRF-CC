@@ -1,8 +1,94 @@
 diff --git a/src/connection/connection.c b/src/connection/connection.c
-index 5e7be6f..20ae897 100644
+index 5e7be6f..db0d9e6 100644
 --- a/src/connection/connection.c
 +++ b/src/connection/connection.c
-@@ -546,6 +546,15 @@ bool connection_process(void)
+@@ -234,6 +234,7 @@ void connection_queue_packet(uint8_t * data, uint8_t length) {
+ 
+ bool connection_write_packet_0() // device info
+ {
++	connection_packet_counts[0]++;
+ 	uint8_t data[16] = {0};
+ 	data[0] = 0; // packet 0
+ 	data[1] = tracker_id;
+@@ -256,6 +257,7 @@ bool connection_write_packet_0() // device info
+ 
+ bool connection_write_packet_1() // full precision quat and accel
+ {
++	connection_packet_counts[1]++;
+ 	uint8_t data[16] = {0};
+ 	data[0] = 1; // packet 1
+ 	data[1] = tracker_id;
+@@ -273,6 +275,7 @@ bool connection_write_packet_1() // full precision quat and accel
+ 
+ bool connection_write_packet_2() // reduced precision quat and accel with battery, temp, and rssi
+ {
++	connection_packet_counts[2]++;
+ 	uint8_t data[16] = {0};
+ 	data[0] = 2; // packet 2
+ 	data[1] = tracker_id;
+@@ -306,6 +309,7 @@ bool connection_write_packet_2() // reduced precision quat and accel with batter
+ 
+ bool connection_write_packet_3() // status
+ {
++	connection_packet_counts[3]++;
+ 	uint8_t data[16] = {0};
+ 	data[0] = 3; // packet 3
+ 	data[1] = tracker_id;
+@@ -328,6 +332,7 @@ bool connection_write_packet_3() // status
+ 
+ bool connection_write_packet_4() // full precision quat and magnetometer
+ {
++	connection_packet_counts[4]++;
+ 	uint8_t data[16] = {0};
+ 	data[0] = 4; // packet 4
+ 	data[1] = tracker_id;
+@@ -345,6 +350,7 @@ bool connection_write_packet_4() // full precision quat and magnetometer
+ 
+ bool connection_write_packet_5() // runtime
+ {
++	connection_packet_counts[5]++;
+ 	uint8_t data[16] = {0};
+ 	data[0] = 5; // packet 5
+ 	data[1] = tracker_id;
+@@ -358,6 +364,7 @@ bool connection_write_packet_5() // runtime
+ 
+ bool connection_write_packet_6() // reduced precision quat and accel with button and sleep time
+ {
++	connection_packet_counts[6]++;
+ 	uint8_t data[16] = {0};
+ 	data[0] = 6; // packet 6
+ 	data[1] = tracker_id;
+@@ -381,6 +388,7 @@ bool connection_write_packet_6() // reduced precision quat and accel with button
+ 
+ bool connection_write_packet_7() // button and sleep time
+ {
++	connection_packet_counts[7]++;
+ 	uint8_t data[16] = {0};
+ 	data[0] = 7; // packet 7
+ 	data[1] = tracker_id;
+@@ -461,6 +469,11 @@ static void send_sensor_info() {
+ 	connection_queue_packet((uint8_t *) &sensor_info, sizeof(sensor_info));
+ }
+ 
++uint8_t connection_get_server_protocol(void)
++{
++	return (uint8_t) server_protocol;
++}
++
+ void connection_hello(uint8_t * data, uint8_t length) {
+ 	if(length < sizeof(packet_hello_t)) {
+ 		LOG_WRN("Hello packet is too short: %d", length);
+@@ -493,6 +506,9 @@ void connection_packet_received(uint8_t * data, uint8_t length) {
+ // TODO: use timing from IMU to get actual delay in tracking
+ // TODO: queue packets directly for HID, or maintain separate loop while connected by USB
+ 
++/* packet send counters for diagnostics */
++uint32_t connection_packet_counts[8] = {0};
++static int64_t last_device_info_time = 0; /* packet 0 专属定时器，不能和 packet 2 共用 last_info_time */
+ static int64_t last_info_time = 0;
+ static int64_t last_info2_time = 0;
+ static int64_t last_status_time = 0;
+@@ -546,6 +562,15 @@ bool connection_process(void)
  		last_info2_time = k_uptime_get();
  		connection_write_packet_7();
  	}
@@ -10,15 +96,15 @@ index 5e7be6f..20ae897 100644
 +	// 否则持续运动时 precise quat 每轮抢占，packet 0 会被饿死，Server 只看到
 +	// 设备却没有 sensor（界面上不显示 tracker）。放到 quat 之前。
 +	else if (server_protocol < P_VERSION_TRANSITIONAL &&
-+	         k_uptime_get() - last_info_time > 500)
++	         k_uptime_get() - last_device_info_time > 500)
 +	{
-+		last_info_time = k_uptime_get();
++		last_device_info_time = k_uptime_get();
 +		connection_write_packet_0();
 +	}
  	// send quat otherwise
  	else if (quat_update_time)
  	{
-@@ -558,11 +567,6 @@ bool connection_process(void)
+@@ -558,11 +583,6 @@ bool connection_process(void)
  		last_status_time = k_uptime_get();
  		connection_write_packet_3();
  	}
@@ -30,3 +116,91 @@ index 5e7be6f..20ae897 100644
  	else if (k_uptime_get() - last_info2_time > 100)
  	{
  		last_info2_time = k_uptime_get();
+diff --git a/src/connection/connection.h b/src/connection/connection.h
+index 25c7a74..1c0fd38 100644
+--- a/src/connection/connection.h
++++ b/src/connection/connection.h
+@@ -126,3 +126,5 @@ typedef struct packet_sensor_info {
+ 	uint16_t target_tps;
+ 	uint8_t _reserved; // Reserved
+ } __packed packet_sensor_info_t;
++
++extern uint32_t connection_packet_counts[8];
+diff --git a/src/connection/esb.c b/src/connection/esb.c
+index d3aa9dc..1d66df1 100644
+--- a/src/connection/esb.c
++++ b/src/connection/esb.c
+@@ -219,6 +219,7 @@ void event_handler(struct esb_evt const *event)
+ 						// int32_t roundtrip_time = time - packet_time;
+ 
+ 						tdma_update_timer_offset(diff);
++						esb_skip_tdma = false; // 已同步窗口与时基，恢复正常 TDMA 门控
+ 						// if(ABS(diff) != 0)
+ 						// 	LOG_WRN("Our: %d, packet: %d, dongle's: %d, diff: %d, roundtrip: %d (was slot %d), clock 0x%08x", time, packet_time, received_time, diff, roundtrip_time, tdma_get_slot(packet_time), nrf_clock_lf_src_get(NRF_CLOCK));
+ 						break;
+@@ -254,6 +255,8 @@ void esb_set_tracker_state(enum esb_tracker_state state) {
+ 	enum esb_tracker_state old_state = esb_tracker_state;
+ 	esb_tracker_state_last_change = k_uptime_get_32();
+ 	esb_tracker_state = state;
++	if(state == CONNECTED)
++		tx_errors = 0; // 新链路：不继承连接阶段累积的失败计数
+ 	LOG_INF("ESB state change: %d -> %d", old_state, state);
+ }
+ 
+@@ -495,6 +498,10 @@ void esb_send_ping() {
+ 	esb_set_tracker_state(ping_request.return_state);
+ }
+ 
++int esb_get_tx_errors(void) {
++	return tx_errors;
++}
++
+ bool esb_ready(void) {
+ 	return esb_initialized && esb_get_tracker_state() == CONNECTED;
+ }
+@@ -533,14 +540,21 @@ void connect_to_dongle() {
+ 	clocks_start();
+ 	if(esb_initialize(true, false) != 0)
+ 		return;
++	// During connect the tracker has no assigned window yet; a stale/misaligned
++	// retained->tdma_window (or RTC drift) can gate the CONNECT request into the
++	// wrong TDMA slot. Disable TDMA gating so the request fires on every loop tick.
++	esb_skip_tdma = true;
+ 	uint64_t start = k_uptime_get();
+-	while(esb_get_tracker_state() == DONGLE_CONNECT && start + 1000 > k_uptime_get()) {
++	while(esb_get_tracker_state() == DONGLE_CONNECT && start + 3000 > k_uptime_get()) {
+ 		populate_connect_payload();
+ 		esb_write_current();
+ 		k_msleep(15);
+ 	}
+-	if(esb_get_tracker_state() == DONGLE_CONNECT)
++	if(esb_get_tracker_state() == DONGLE_CONNECT) {
++		esb_skip_tdma = false; // 回退 FIND_DONGLE 前复位，保证下次从干净状态开始
+ 		esb_set_tracker_state(FIND_DONGLE);
++	}
++	// else: 已进入 CONNECTED，保持 esb_skip_tdma=true，等 WINDOW_INFO 触发重同步后再复位
+ }
+ 
+ bool should_raise_errors() {
+@@ -668,6 +682,7 @@ static void esb_thread(void)
+ 				clocks_allow_stopping(true);
+ 				if(tx_errors >= TX_ERROR_THRESHOLD)
+ 				{
++					esb_skip_tdma = false; // 阈值踢出前复位，避免 skip_tdma 残留
+ 					esb_set_tracker_state(CONNECTION_ERROR);
+ 				}
+ 				else if (tx_errors < TX_ERROR_THRESHOLD && get_status(SYS_STATUS_CONNECTION_ERROR))
+diff --git a/src/connection/esb.h b/src/connection/esb.h
+index 8db6825..e28b0f2 100644
+--- a/src/connection/esb.h
++++ b/src/connection/esb.h
+@@ -150,4 +150,7 @@ bool esb_wait_state_change(enum esb_tracker_state from_state, uint32_t timeout_m
+ #define ESB_CHANNELS 78, 76, 80, 82, 74, 72, 52, 50, 24, 48, 70, 68, 46, 44, 20, 54, 56, 28, 30, 6, 8, 10, 12, 14, 16, 18, 32, 34, 36, 38, 40, 42, 58, 60, 62, 64, 66
+ 
+ #define ESB_SEARCH_TIMEOUT 30000
+-#define ESB_SEARCH_DONGLES_PAIRING 2000
+\ No newline at end of file
++#define ESB_SEARCH_DONGLES_PAIRING 2000
++
++/* TX 失败计数（自检用） */
++int esb_get_tx_errors(void);
