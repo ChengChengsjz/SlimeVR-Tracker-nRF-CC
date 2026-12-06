@@ -1,5 +1,5 @@
 diff --git a/src/console.c b/src/console.c
-index 3c2df18..bc13993 100644
+index 3c2df18..a44fda4 100644
 --- a/src/console.c
 +++ b/src/console.c
 @@ -5,6 +5,7 @@
@@ -19,7 +19,26 @@ index 3c2df18..bc13993 100644
  
  #include <ctype.h>
  
-@@ -578,6 +581,8 @@ static void console_thread(void)
+@@ -225,13 +228,18 @@ static void print_battery(void)
+ 
+ static void print_info(void)
+ {
++	LOG_DBG("info: board");
+ 	print_board();
+ 	printk("\n");
++	LOG_DBG("info: sensor");
+ 	print_sensor();
+ 	printk("\n");
++	LOG_DBG("info: connection");
+ 	print_connection();
+ 	printk("\n");
++	LOG_DBG("info: battery");
+ 	print_battery();
++	LOG_DBG("info: done");
+ }
+ 
+ static void print_uptime(const uint64_t ticks, const char *name)
+@@ -578,6 +586,8 @@ static void console_thread(void)
  	const char command_nvs[] = "nvs";
  
  	while (1) {
@@ -28,7 +47,15 @@ index 3c2df18..bc13993 100644
  #if USB_EXISTS
  		char *line = console_getline();
  #else
-@@ -677,7 +682,12 @@ static void console_thread(void)
+@@ -589,6 +599,7 @@ static void console_thread(void)
+ 			continue;
+ 		if(argc > 0)
+ 			strtolower(argv[0]); // lower case the command
++		LOG_DBG("console: exec %s", argv[0]);
+ 		if(argc > 1)
+ 			strtolower(argv[1]); // lower case the first argument
+ 		// only care that the first words are matchable
+@@ -677,7 +688,12 @@ static void console_thread(void)
  		else if (strcmp(argv[0], command_dfu) == 0)
  		{
  #if ADAFRUIT_BOOTLOADER
@@ -42,7 +69,7 @@ index 3c2df18..bc13993 100644
  #endif
  #if NRF5_BOOTLOADER
  			gpio_pin_configure(gpio_dev, 19, GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW);
-@@ -814,4 +824,4 @@ static void console_thread(void)
+@@ -814,4 +830,4 @@ static void console_thread(void)
  	}
  }
  
