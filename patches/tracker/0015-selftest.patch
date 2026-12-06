@@ -74,6 +74,143 @@ index 0000000..770e155
 +
 +#endif /* SELFTEST_FAKE_H */
 \ No newline at end of file
+diff --git a/src/selftest/fake_imu.c b/src/selftest/fake_imu.c
+new file mode 100644
+index 0000000..077c142
+--- /dev/null
++++ b/src/selftest/fake_imu.c
+@@ -0,0 +1,106 @@
++/*
++	SlimeVR Code is placed under the MIT license
++	Copyright (c) 2025 SlimeVR Contributors
++
++	排障用假 IMU 驱动：所有函数都是安全桩，data_process 输出合成假数据。
++*/
++
++#include "fake_imu.h"
++#include "fake.h"
++
++#include <zephyr/logging/log.h>
++
++LOG_MODULE_REGISTER(fake_imu, LOG_LEVEL_INF);
++
++static int fake_init(float clock_rate, float accel_time, float gyro_time, float *accel_actual, float *gyro_actual)
++{
++	(void)clock_rate;
++	*accel_actual = accel_time;
++	*gyro_actual = gyro_time;
++	LOG_INF("fake IMU initialized (no real sensor)");
++	return 0;
++}
++
++static void fake_shutdown(void)
++{
++}
++
++static void fake_update_fs(float accel_range, float gyro_range, float *accel_actual, float *gyro_actual)
++{
++	*accel_actual = accel_range;
++	*gyro_actual = gyro_range;
++}
++
++static int fake_update_odr(float accel_time, float gyro_time, float *accel_actual, float *gyro_actual)
++{
++	*accel_actual = accel_time;
++	*gyro_actual = gyro_time;
++	return 1; /* ODR 已是最新 */
++}
++
++static uint16_t fake_data_read(uint8_t *data, uint16_t len)
++{
++	(void)data;
++	(void)len;
++	return 1; /* 每轮给 1 个假数据包 */
++}
++
++static sensor_data_attrs_t fake_data_process(uint16_t index, uint8_t *data, float a[3], float g[3], float m[3])
++{
++	(void)index;
++	(void)data;
++	selftest_fake_data(a, g, m);
++	return DATA_VALID_ACCEL | DATA_VALID_GYRO | DATA_VALID_MAG;
++}
++
++static void fake_accel_read(float a[3])
++{
++	float g[3], m[3];
++	selftest_fake_data(a, g, m);
++}
++
++static void fake_gyro_read(float g[3])
++{
++	float a[3], m[3];
++	selftest_fake_data(a, g, m);
++}
++
++static int fake_temp_read(float *temp)
++{
++	*temp = 25.0f;
++	return 0;
++}
++
++static uint8_t fake_setup_DRDY(uint16_t int_pin)
++{
++	(void)int_pin;
++	return 0;
++}
++
++static uint8_t fake_setup_WOM(void)
++{
++	return 0;
++}
++
++static int fake_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag_addr)
++{
++	(void)mode;
++	(void)mag;
++	(void)mag_addr;
++	return 0;
++}
++
++const sensor_imu_t sensor_imu_fake = {
++	*fake_init,
++	*fake_shutdown,
++	*fake_update_fs,
++	*fake_update_odr,
++	*fake_data_read,
++	*fake_data_process,
++	*fake_accel_read,
++	*fake_gyro_read,
++	*fake_temp_read,
++	*fake_setup_DRDY,
++	*fake_setup_WOM,
++	*fake_ext_setup,
++};
+\ No newline at end of file
+diff --git a/src/selftest/fake_imu.h b/src/selftest/fake_imu.h
+new file mode 100644
+index 0000000..2a2b8cc
+--- /dev/null
++++ b/src/selftest/fake_imu.h
+@@ -0,0 +1,17 @@
++/*
++	SlimeVR Code is placed under the MIT license
++	Copyright (c) 2025 SlimeVR Contributors
++
++	排障用假 IMU 驱动：实现 sensor_imu_t 接口，不读真实硬件，
++	data_process 直接输出可预测的合成波形。用于在 IMU 芯片损坏的板子上
++	验证 nRF52840 -> fusion -> ESB -> dongle -> SlimeVR 整条链路。
++*/
++
++#ifndef SELFTEST_FAKE_IMU_H
++#define SELFTEST_FAKE_IMU_H
++
++#include "sensor/sensor.h"
++
++extern const sensor_imu_t sensor_imu_fake;
++
++#endif /* SELFTEST_FAKE_IMU_H */
+\ No newline at end of file
 diff --git a/src/selftest/selftest.c b/src/selftest/selftest.c
 new file mode 100644
 index 0000000..841355a
