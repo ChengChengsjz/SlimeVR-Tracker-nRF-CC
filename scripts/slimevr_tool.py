@@ -591,6 +591,8 @@ class App(tk.Tk):
                 elif kind == "ui_disconnect":
                     self.connect_btn.configure(text="连接")
                     self.status_var.set("未连接")
+                elif kind == "reconnect":
+                    self._reconnect_to(payload[0], payload[1] if len(payload) > 1 else "")
                 elif kind == "log":
                     if payload[0] == "__refresh_fw__":
                         self._refresh_firmware()
@@ -725,6 +727,8 @@ class App(tk.Tk):
 
     def _dfu_worker(self, port, then_flash, uf2=None):
         self._busy = True
+        # 刷写后设备会重新枚举，记下序列号以便复位后找回同一个设备
+        serial_hint = next((sn for p_, k_, d_, sn in list_devices() if p_ == port), "")
         try:
             vol = find_uf2_volume()
             if vol:
@@ -800,11 +804,47 @@ class App(tk.Tk):
                 while time.time() < deadline:
                     if not find_uf2_volume():
                         self._log_threadsafe("刷写完成 ✅", "sys")
+                        self._auto_reconnect(port, serial_hint)
                         return
                     time.sleep(0.3)
                 self._log_threadsafe("写入完成，但盘符仍在（可能需手动重新插拔）。", "err")
         finally:
             self._busy = False
+
+    def _auto_reconnect(self, old_port, serial_hint):
+        """刷写完成后等设备重新枚举出串口，并自动重连。"""
+        self._log_threadsafe("等待设备重新枚举串口（最多 25 秒）…", "sys")
+        deadline = time.time() + 25
+        target = None
+        while time.time() < deadline:
+            devs = list_devices()
+            if serial_hint:
+                target = next((p_ for p_, k_, d_, sn in devs if sn == serial_hint), None)
+            if not target:
+                target = next((p_ for p_, k_, d_, sn in devs if p_ == old_port), None)
+            if target:
+                break
+            time.sleep(0.4)
+
+        if not target:
+            self._log_threadsafe("没等到串口恢复，可手动点「连接」重试。", "err")
+            return
+        self._log_threadsafe("串口 %s 已恢复，自动重连…" % target, "sys")
+        self._ui_queue.put(("reconnect", (target, serial_hint)))
+
+    def _reconnect_to(self, port, serial_hint=""):
+        """把下拉框切到指定端口并连接（UI 线程调用）。"""
+        if self.session:
+            self._disconnect()
+        self._refresh_ports(force=True)
+        for idx, label in enumerate(self.port_combo["values"]):
+            if str(label).split()[0] == port or (serial_hint and serial_hint in str(label)):
+                self.port_combo.current(idx)
+                break
+        else:
+            self._log("下拉框里没有 %s，可能端口号变了；请手动选择。" % port, "err")
+            return
+        self._connect()
 
     def _flash_worker(self, uf2):
         port = self.connected_port or self._selected_port()
