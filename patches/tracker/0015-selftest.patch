@@ -1,9 +1,9 @@
 diff --git a/src/selftest/fake.c b/src/selftest/fake.c
 new file mode 100644
-index 0000000..260a8ef
+index 0000000..f090b39
 --- /dev/null
 +++ b/src/selftest/fake.c
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,50 @@
 +/*
 +	SlimeVR Code is placed under the MIT license
 +	Copyright (c) 2025 SlimeVR Contributors
@@ -31,11 +31,14 @@ index 0000000..260a8ef
 +	float t = (float)k_uptime_get_32() / 1000.0f; /* 秒 */
 +
 +	/* 三相加速度：幅值 0.5 g，0.5 Hz，相位 0/120/240 度 */
++	/* 三相加速度：三轴各差 120° 的正弦波动，并在 Z 轴叠加 1g 重力。
++	 * 纯三相正弦的矢量和为 0（没有"上"方向），VQF 拿不到重力基准会融合
++	 * 失效 —— 表现为 SlimeVR 只收到注册包、收不到姿态，显示"连接超时"。 */
 +	const float A = 0.5f;
 +	const float w_acc = 2.0f * M_PI * 0.5f;
 +	a[0] = A * sinf(w_acc * t);
 +	a[1] = A * sinf(w_acc * t + 2.0f * M_PI / 3.0f);
-+	a[2] = A * sinf(w_acc * t + 4.0f * M_PI / 3.0f);
++	a[2] = 1.0f + A * sinf(w_acc * t + 4.0f * M_PI / 3.0f);
 +
 +	/* 陀螺仪：绕 XZ 平面 45° 斜轴匀速旋转，1 rad/s */
 +	const float omega = 1.0f;
