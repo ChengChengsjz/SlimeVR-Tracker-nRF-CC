@@ -1,5 +1,5 @@
 diff --git a/src/sensor/sensor.c b/src/sensor/sensor.c
-index 3a566e3..5865e12 100644
+index 3a566e3..ac770b9 100644
 --- a/src/sensor/sensor.c
 +++ b/src/sensor/sensor.c
 @@ -31,6 +31,7 @@
@@ -10,7 +10,17 @@ index 3a566e3..5865e12 100644
  
  #include "sensor.h"
  
-@@ -328,7 +329,17 @@ int sensor_scan(void)
+@@ -315,6 +316,9 @@ int sensor_scan(void)
+ 	if (mag_id < 0 && (sensor_imu_dev_reg & 0x80)) // SPI IMU
+ 	{
+ 		// IMU may support I2CM if the magnetometer is connected through the IMU
++		/* 磁力计上电后需要时间才会应答；不等就扫，hub 会返回 0xFF 并被表里的
++		 * QMC5883L(0x0D/0xFF) 条目误匹配。 */
++		k_msleep(500);
+ 		int err = sensor_imu->ext_setup(SENSOR_EXT_MODE_I2CM_PROXY, NULL, 0);
+ 		if (!err)
+ 		{
+@@ -328,7 +332,17 @@ int sensor_scan(void)
  				sensor_mag_dev.addr = 0x00; // reset magnetometer data
  				sensor_mag_dev_reg = 0xFF;
  			}
@@ -28,7 +38,7 @@ index 3a566e3..5865e12 100644
  			if (mag_id >= 0 && mag_id < (int)ARRAY_SIZE(sensor_mags) && sensor_mags[mag_id] != NULL && sensor_mags[mag_id] != &sensor_mag_none)
  			{
  				err = sensor_interface_register_sensor_mag_ext(sensor_mag_dev.addr, sensor_mags[mag_id]->ext_min_burst, sensor_mags[mag_id]->ext_burst);
-@@ -338,7 +349,8 @@ int sensor_scan(void)
+@@ -338,7 +352,8 @@ int sensor_scan(void)
  					mag_id = -1;
  					LOG_ERR("Failed to register magnetometer external interface");
  				}
@@ -38,7 +48,7 @@ index 3a566e3..5865e12 100644
  		}
  	}
  #endif
-@@ -1175,6 +1187,7 @@ void sensor_loop(void)
+@@ -1175,6 +1190,7 @@ void sensor_loop(void)
  		if (main_suspended) // TODO:
  			k_thread_suspend(&sensor_thread_id);
  
