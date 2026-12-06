@@ -1,8 +1,8 @@
 diff --git a/src/sensor/sensor.c b/src/sensor/sensor.c
-index 3a566e3..da530c7 100644
+index 3a566e3..106d321 100644
 --- a/src/sensor/sensor.c
 +++ b/src/sensor/sensor.c
-@@ -28,9 +28,11 @@
+@@ -28,9 +28,14 @@
  
  #include <math.h>
  #include <hal/nrf_gpio.h>
@@ -10,11 +10,14 @@ index 3a566e3..da530c7 100644
  
  #include "fusion/fusions.h"
  #include "sensors.h"
++#if defined(CONFIG_SLIMENRF_FAKE_SENSOR)
++#include "selftest/fake.h"
++#endif
 +#include "mag/QMC6309.h"
  
  #include "sensor.h"
  
-@@ -293,7 +295,7 @@ int sensor_scan(void)
+@@ -293,7 +298,7 @@ int sensor_scan(void)
  		if (!err)
  		{
  			LOG_INF("Scanning bus for magnetometer through IMU passthrough");
@@ -23,7 +26,7 @@ index 3a566e3..da530c7 100644
  			{
  				sensor_mag_dev.addr &= 0x7F;
  			}
-@@ -315,11 +317,14 @@ int sensor_scan(void)
+@@ -315,11 +320,14 @@ int sensor_scan(void)
  	if (mag_id < 0 && (sensor_imu_dev_reg & 0x80)) // SPI IMU
  	{
  		// IMU may support I2CM if the magnetometer is connected through the IMU
@@ -39,7 +42,7 @@ index 3a566e3..da530c7 100644
  			{
  				sensor_mag_dev.addr &= 0x7F;
  			}
-@@ -328,7 +333,17 @@ int sensor_scan(void)
+@@ -328,7 +336,17 @@ int sensor_scan(void)
  				sensor_mag_dev.addr = 0x00; // reset magnetometer data
  				sensor_mag_dev_reg = 0xFF;
  			}
@@ -57,7 +60,7 @@ index 3a566e3..da530c7 100644
  			if (mag_id >= 0 && mag_id < (int)ARRAY_SIZE(sensor_mags) && sensor_mags[mag_id] != NULL && sensor_mags[mag_id] != &sensor_mag_none)
  			{
  				err = sensor_interface_register_sensor_mag_ext(sensor_mag_dev.addr, sensor_mags[mag_id]->ext_min_burst, sensor_mags[mag_id]->ext_burst);
-@@ -338,7 +353,8 @@ int sensor_scan(void)
+@@ -338,7 +356,8 @@ int sensor_scan(void)
  					mag_id = -1;
  					LOG_ERR("Failed to register magnetometer external interface");
  				}
@@ -67,17 +70,36 @@ index 3a566e3..da530c7 100644
  		}
  	}
  #endif
-@@ -878,8 +894,7 @@ void sensor_loop(void)
+@@ -876,11 +895,14 @@ void sensor_loop(void)
+ 			// Read magnetometer, if in manual mode
+ 			float raw_m[3];
  			bool mag_read = false;
++#if defined(CONFIG_SLIMENRF_FAKE_SENSOR)
++			mag_read = true; /* 假数据模式：跳过真实磁力计读取 */
++#else
  			if (mag_manual && (k_uptime_get() - last_mag_time > mag_interval)) // some magnetometer do not have int pin // TODO: implement for magnetometer that does, or read status byte
  			{
 -				mag_read = true;
 -				sensor_mag->mag_read(raw_m); // reading mag last, and it will be processed last
 +				mag_read = (sensor_mag->mag_read(raw_m) == 0); // reading mag last, and it will be processed last
  			}
++#endif
  #if DEBUG
  			if (valid_acquisition)
-@@ -1175,6 +1190,7 @@ void sensor_loop(void)
+ 				total_interface_time += k_uptime_ticks() - loop_begin;
+@@ -921,6 +943,11 @@ void sensor_loop(void)
+ 				float raw_a[3] = {0};
+ 				float raw_g[3] = {0};
+ 				sensor_data_attrs_t attrs = sensor_imu->data_process(i, raw_data, raw_a, raw_g, raw_m);
++#if defined(CONFIG_SLIMENRF_FAKE_SENSOR)
++				/* 排障模式：用可预测的合成波形覆盖真实传感器读数 */
++				selftest_fake_data(raw_a, raw_g, raw_m);
++				attrs = DATA_VALID_ACCEL | DATA_VALID_GYRO | DATA_VALID_MAG;
++#endif
+ 				if (attrs & DATA_INVALID)
+ 					continue; // skip on error
+ 
+@@ -1175,6 +1202,7 @@ void sensor_loop(void)
  		if (main_suspended) // TODO:
  			k_thread_suspend(&sensor_thread_id);
  
@@ -85,7 +107,7 @@ index 3a566e3..da530c7 100644
  		main_running = true;
  	}
  }
-@@ -1217,3 +1233,63 @@ void main_imu_restart(void)
+@@ -1217,3 +1245,63 @@ void main_imu_restart(void)
  	if (main_ok) // only restart fusion if initialized
  		sensor_fusion->init(gyro_actual_time, accel_actual_time, mag_actual_time);
  }

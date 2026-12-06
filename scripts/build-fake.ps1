@@ -1,0 +1,50 @@
+﻿param(
+    [switch]$Pristine
+)
+
+# 编译排障专用固件（假传感器数据：三相加速度 / 45° 斜轴陀螺仪 / XY 平面磁力计）
+# 产物：build\fake.uf2（区别于正常固件的 latest.uf2）
+$ErrorActionPreference = 'Stop'
+
+$CC         = Split-Path $PSScriptRoot -Parent
+$APP        = Join-Path $CC 'SlimeVR-Tracker-nRF'
+$PATCH_DIR  = Join-Path $CC 'patches\tracker'
+$OUT_DIR    = Join-Path $CC 'build'
+$WORK_DIR   = Join-Path $OUT_DIR '.work-fake'
+$TOOLCHAIN  = 'C:\ncs\toolchains\c1a76fddb2'
+$BOARD      = 'promicro_uf2/nrf52840/stackedspi'
+
+$NRFUTIL = 'C:\Users\ChengCheng\AppData\Local\Programs\nrfconnect\resources\app.asar.unpacked\resources\nrfutil-sandboxes\8.1.1\93-series\0.1.2\bin\nrfutil.exe'
+if (-not (Test-Path $NRFUTIL)) {
+    $hit = Get-ChildItem "$env:LOCALAPPDATA\Programs\nrfconnect" -Recurse -Filter nrfutil.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $hit) { throw "找不到 nrfutil.exe" }
+    $NRFUTIL = $hit.FullName
+}
+
+if (-not (Test-Path $APP)) { throw "找不到应用仓库: $APP" }
+New-Item -ItemType Directory -Force -Path $OUT_DIR, $WORK_DIR | Out-Null
+
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'apply-patches.ps1') `
+    -RepoDir $APP -PatchDir $PATCH_DIR
+if ($LASTEXITCODE -ne 0) { throw '补丁应用失败，构建中止' }
+
+$westArgs = @('build', '--board', $BOARD, '--build-dir', $WORK_DIR)
+if ($Pristine) { $westArgs += '--pristine=always' }
+$westArgs += 'SlimeVR-Tracker-nRF'
+$westArgs += '--'
+$westArgs += "-DBOARD_ROOT=$APP"
+$westArgs += '-DCMAKE_EXPORT_COMPILE_COMMANDS=OFF'
+$westArgs += '-DOVERLAY_CONFIG=prj_fake.conf'
+
+Write-Host "[fake-build] board = $BOARD" -ForegroundColor Magenta
+
+& $NRFUTIL toolchain-manager launch --toolchain-path $TOOLCHAIN --chdir $CC -- west @westArgs
+if ($LASTEXITCODE -ne 0) { throw "build failed: $LASTEXITCODE" }
+
+$uf2 = Join-Path $WORK_DIR 'SlimeVR-Tracker-nRF\zephyr\zephyr.uf2'
+if (-not (Test-Path $uf2)) { throw "没有找到构建产物: $uf2" }
+Copy-Item -LiteralPath $uf2 -Destination (Join-Path $OUT_DIR 'fake.uf2') -Force
+
+Write-Host ''
+Write-Host "[fake-build] 完成：build\fake.uf2  (排障假数据固件)" -ForegroundColor Green
+exit 0

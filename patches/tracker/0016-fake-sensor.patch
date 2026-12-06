@@ -1,0 +1,17 @@
+diff --git a/Kconfig b/Kconfig
+index 077cd15..c12d3bc 100644
+--- a/Kconfig
++++ b/Kconfig
+@@ -350,3 +350,12 @@ config BTF_DUT
+     bool "Test mode for certification"
+ 
+ source "Kconfig.zephyr"
++
++config SLIMENRF_FAKE_SENSOR
++    bool "Fake sensor data (diagnostic firmware)"
++    default n
++    help
++      Replace real sensor readings with a predictable synthetic waveform
++      (3-phase accel, 45-degree gyro axis, XY-plane mag rotation) to verify
++      the fusion -> ESB -> dongle -> SlimeVR pipeline independently of the
++      sensor chips.

@@ -1,3 +1,79 @@
+diff --git a/src/selftest/fake.c b/src/selftest/fake.c
+new file mode 100644
+index 0000000..260a8ef
+--- /dev/null
++++ b/src/selftest/fake.c
+@@ -0,0 +1,47 @@
++/*
++	SlimeVR Code is placed under the MIT license
++	Copyright (c) 2025 SlimeVR Contributors
++
++	排障用假数据：
++	- 加速度：三相正弦（相位各差 120°），模拟"三相交流电"式的三轴波动
++	- 陀螺仪：绕 XZ 平面 45° 斜轴匀速旋转（模拟"斜 45° 平面旋转"）
++	- 磁力计：在垂直于 Z 轴的 XY 平面内旋转（模拟"垂直于 XYZ 轴平面的平面旋转"）
++
++	所有值都随时间连续变化，SlimeVR 里应能看到 tracker 有规律地转动/摆动。
++*/
++
++#include "fake.h"
++
++#include <zephyr/kernel.h>
++#include <math.h>
++
++#ifndef M_PI
++#define M_PI 3.14159265358979323846f
++#endif
++
++void selftest_fake_data(float a[3], float g[3], float m[3])
++{
++	/* 用运行时间驱动，保证连续变化 */
++	float t = (float)k_uptime_get_32() / 1000.0f; /* 秒 */
++
++	/* 三相加速度：幅值 0.5 g，0.5 Hz，相位 0/120/240 度 */
++	const float A = 0.5f;
++	const float w_acc = 2.0f * M_PI * 0.5f;
++	a[0] = A * sinf(w_acc * t);
++	a[1] = A * sinf(w_acc * t + 2.0f * M_PI / 3.0f);
++	a[2] = A * sinf(w_acc * t + 4.0f * M_PI / 3.0f);
++
++	/* 陀螺仪：绕 XZ 平面 45° 斜轴匀速旋转，1 rad/s */
++	const float omega = 1.0f;
++	const float s = 0.70710678f; /* sin45 = cos45 */
++	g[0] = s * omega;
++	g[1] = 0.0f;
++	g[2] = s * omega;
++
++	/* 磁力计：在 XY 平面（垂直于 Z）内旋转，0.2 Hz，幅值 40 µT */
++	const float M = 40.0f;
++	const float th = 2.0f * M_PI * 0.2f * t;
++	m[0] = M * cosf(th);
++	m[1] = M * sinf(th);
++	m[2] = 0.0f;
++}
+\ No newline at end of file
+diff --git a/src/selftest/fake.h b/src/selftest/fake.h
+new file mode 100644
+index 0000000..770e155
+--- /dev/null
++++ b/src/selftest/fake.h
+@@ -0,0 +1,15 @@
++/*
++	SlimeVR Code is placed under the MIT license
++	Copyright (c) 2025 SlimeVR Contributors
++
++	排障用假数据生成器：不读真实传感器，产生一组可预测的波形，
++	用于验证「传感器芯片故障」之外的整条链路（fusion → ESB → dongle → SlimeVR）。
++*/
++
++#ifndef SELFTEST_FAKE_H
++#define SELFTEST_FAKE_H
++
++/* 填 a/g/m（加速度 g、陀螺仪 rad/s、磁力计 µT），随时间连续变化。 */
++void selftest_fake_data(float a[3], float g[3], float m[3]);
++
++#endif /* SELFTEST_FAKE_H */
+\ No newline at end of file
 diff --git a/src/selftest/selftest.c b/src/selftest/selftest.c
 new file mode 100644
 index 0000000..841355a
