@@ -1,17 +1,17 @@
 ﻿param(
     [switch]$Pristine,
-    [switch]$SdLayout   # 构建给带 SoftDevice 的 UF2 bootloader（应用基址 0x26000）
+    [switch]$Daxiong   # 为 Daxiong NICE NANO 等带 SoftDevice 的板子构建（应用基址 0x26000，产物带 -daxiong 后缀）
 )
 
 # 编译排障专用固件（假传感器数据：三相加速度 / 45° 斜轴陀螺仪 / XY 平面磁力计）
-# 产物：build\fake.uf2（区别于正常固件的 latest.uf2）
+# 产物：build\fake.uf2（本厂板） / build\fake-daxiong.uf2（-Daxiong）
 $ErrorActionPreference = 'Stop'
 
 $CC         = Split-Path $PSScriptRoot -Parent
 $APP        = Join-Path $CC 'SlimeVR-Tracker-nRF'
 $PATCH_DIR  = Join-Path $CC 'patches\tracker'
 $OUT_DIR    = Join-Path $CC 'build'
-$WORK_DIR   = Join-Path $OUT_DIR '.work-fake'
+$WORK_DIR   = if ($Daxiong) { Join-Path $OUT_DIR '.work-fake-daxiong' } else { Join-Path $OUT_DIR '.work-fake' }
 $TOOLCHAIN  = 'C:\ncs\toolchains\c1a76fddb2'
 $BOARD      = 'promicro_uf2/nrf52840/stackedspi'
 
@@ -36,7 +36,7 @@ $westArgs += '--'
 $westArgs += "-DBOARD_ROOT=$APP"
 $westArgs += '-DCMAKE_EXPORT_COMPILE_COMMANDS=OFF'
 $overlay = 'prj_fake.conf'
-if ($SdLayout) { $overlay = 'prj_fake.conf;prj_sd.conf' }
+if ($Daxiong) { $overlay = 'prj_fake.conf;prj_sd.conf' }
 $westArgs += "-DOVERLAY_CONFIG=$overlay"
 
 Write-Host "[fake-build] board = $BOARD" -ForegroundColor Magenta
@@ -46,8 +46,10 @@ if ($LASTEXITCODE -ne 0) { throw "build failed: $LASTEXITCODE" }
 
 $uf2 = Join-Path $WORK_DIR 'SlimeVR-Tracker-nRF\zephyr\zephyr.uf2'
 if (-not (Test-Path $uf2)) { throw "没有找到构建产物: $uf2" }
-Copy-Item -LiteralPath $uf2 -Destination (Join-Path $OUT_DIR 'fake.uf2') -Force
+$fakeName = if ($Daxiong) { 'fake-daxiong.uf2' } else { 'fake.uf2' }
+Copy-Item -LiteralPath $uf2 -Destination (Join-Path $OUT_DIR $fakeName) -Force
 
 Write-Host ''
-Write-Host "[fake-build] 完成：build\fake.uf2  (排障假数据固件)" -ForegroundColor Green
+Write-Host "[fake-build] 完成：build\$fakeName  (排障假数据固件)" -ForegroundColor Green
+if ($Daxiong) { Write-Host "[fake-build] 注意：Daxiong 布局，只能刷到 DXNICEBOOT 等带 SoftDevice 的板子" -ForegroundColor Yellow }
 exit 0

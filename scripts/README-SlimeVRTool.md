@@ -27,6 +27,9 @@ scripts\SlimeVRTool.exe
 
 **固件刷写（UF2）**
 
+- 自动识别任意 UF2 引导盘（NICENANO / DXNICEBOOT 等），不靠固定卷标
+- 写盘前检查固件基址与板子 bootloader 布局是否匹配，不匹配直接拒绝（防止第三方板刷错变砖）
+
 - 固件下拉框自动列出 `build\*.uf2`（`fake.uf2` 排最前，其次 `latest.uf2`）
 - 支持浏览任意 `.uf2`
 - 一键流程：串口发 `dfu` → 等 `NICENANO` 盘出现 → 写入 → 等设备重启

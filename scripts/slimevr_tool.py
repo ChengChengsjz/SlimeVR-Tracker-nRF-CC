@@ -19,6 +19,7 @@ import os
 import queue
 import re
 import subprocess
+import struct
 import sys
 import threading
 import time
@@ -206,6 +207,62 @@ class SerialSession:
         return self._ser is not None and self._ser.is_open
 
 
+
+
+# --------------------------------------------------------------------------
+# UF2 布局兼容性检查（防止把 0x1000 固件刷进 SoftDevice 布局的板子）
+# --------------------------------------------------------------------------
+UF2_MAGIC0 = 0x0A324655
+UF2_MAGIC1 = 0x9E5D5157
+UF2_SD_BASE = 0x26000  # 带 SoftDevice 的 bootloader：应用必须从这里开始
+
+
+def uf2_base_addr(path):
+    """读 UF2 第一块的落盘地址，识别固件的应用基址。"""
+    try:
+        with open(path, "rb") as fh:
+            hdr = fh.read(32)
+        m0, m1, _flags, addr = struct.unpack("<4I", hdr[:16])
+        if m0 == UF2_MAGIC0 and m1 == UF2_MAGIC1:
+            return addr
+    except Exception:
+        pass
+    return None
+
+
+def volume_bootloader_info(root):
+    """返回 (是否 SoftDevice 布局, INFO_UF2.TXT 文本)；读不到返回 (None, "")。"""
+    try:
+        info = os.path.join(root, "INFO_UF2.TXT")
+        if not os.path.isfile(info):
+            return None, ""
+        txt = open(info, encoding="utf-8", errors="replace").read()
+        return ("SoftDevice" in txt), txt
+    except Exception:
+        return None, ""
+
+
+def check_layout_match(uf2, root):
+    """检查固件基址与目标板 bootloader 布局是否匹配。
+
+    返回 (ok, message)。ok=False 时不要写入 —— 基址不匹配会覆盖 bootloader/
+    SoftDevice 且应用不会被跳转到，表现为刷完不启动。
+    """
+    base = uf2_base_addr(uf2)
+    needs_sd, info = volume_bootloader_info(root)
+    if base is None or needs_sd is None:
+        return True, ""  # 判断不了就不拦
+    if needs_sd and base < UF2_SD_BASE:
+        return False, (
+            "目标板是 SoftDevice 布局（%s），应用应从 0x%X 开始，"
+            "而该固件基址是 0x%X。\n\n请改用 -Daxiong 编译的固件"
+            "（fake-daxiong.uf2 / latest-daxiong.uf2）。"
+            % (info.strip().replace("\n", " / "), UF2_SD_BASE, base))
+    if (not needs_sd) and base >= UF2_SD_BASE:
+        return False, (
+            "目标板不是 SoftDevice 布局，而该固件基址是 0x%X。\n\n"
+            "请改用不带 -daxiong 的固件。" % base)
+    return True, ""
 
 # --------------------------------------------------------------------------
 # 串口强制抢占
@@ -810,6 +867,11 @@ class App(tk.Tk):
                 return
 
             if then_flash and uf2:
+                ok_layout, why = check_layout_match(uf2, vol)
+                if not ok_layout:
+                    self._log_threadsafe("拒绝刷写：固件布局与目标板不匹配。", "err")
+                    self._log_threadsafe(why, "err")
+                    return
                 self._log_threadsafe("写入 %s …" % os.path.basename(uf2), "sys")
                 dest = os.path.join(vol, "zephyr.uf2")
                 try:
@@ -1046,6 +1108,11 @@ def cli_main(argv) -> int:
             print("没等到 NICENANO 盘", file=sys.stderr)
             return 1
 
+        ok_layout, why = check_layout_match(uf2, vol)
+        if not ok_layout:
+            print("拒绝刷写：固件布局与目标板不匹配", file=sys.stderr)
+            print(why)
+            return 4
         print("UF2: %s，写入中…" % vol)
         try:
             with open(uf2, "rb") as src, open(os.path.join(vol, "zephyr.uf2"), "wb") as dst:

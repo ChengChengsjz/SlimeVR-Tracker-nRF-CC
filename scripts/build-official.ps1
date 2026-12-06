@@ -1,5 +1,6 @@
 ﻿param(
-    [switch]$Pristine
+    [switch]$Pristine,
+    [switch]$Daxiong   # 为 Daxiong NICE NANO 等带 SoftDevice 的板子构建（基址 0x26000，产物带 -daxiong 后缀）
 )
 
 # 编译 SlimeVR Tracker（官方代码 + patches\tracker 补丁）
@@ -12,7 +13,7 @@ $CC         = Split-Path $PSScriptRoot -Parent
 $APP        = Join-Path $CC 'SlimeVR-Tracker-nRF'
 $PATCH_DIR  = Join-Path $CC 'patches\tracker'
 $OUT_DIR    = Join-Path $CC 'build'
-$WORK_DIR   = Join-Path $OUT_DIR '.work'
+$WORK_DIR   = if ($Daxiong) { Join-Path $OUT_DIR '.work-daxiong' } else { Join-Path $OUT_DIR '.work' }
 $TOOLCHAIN  = 'C:\ncs\toolchains\c1a76fddb2'                    # NCS v3.1.1
 $BOARD      = 'promicro_uf2/nrf52840/stackedspi'
 
@@ -33,6 +34,7 @@ New-Item -ItemType Directory -Force -Path $OUT_DIR, $WORK_DIR | Out-Null
 if ($LASTEXITCODE -ne 0) { throw '补丁应用失败，构建中止' }
 
 $westArgs = @('build', '--board', $BOARD, '--build-dir', $WORK_DIR)
+if ($Daxiong) { $westArgs += '-DOVERLAY_CONFIG=prj_sd.conf' }
 if ($Pristine) { $westArgs += '--pristine=always' }
 $westArgs += 'SlimeVR-Tracker-nRF'
 $westArgs += '--'
@@ -53,11 +55,14 @@ $merged = Join-Path $WORK_DIR 'merged.hex'
 if (-not (Test-Path $uf2)) { throw "没有找到构建产物: $uf2" }
 
 $stamp = (Get-Item $uf2).LastWriteTime.ToString('yyyyMMdd-HHmm')
-$named = Join-Path $OUT_DIR ("SlimeVR-Tracker-nRF_{0}.uf2" -f $stamp)
+if ($Daxiong) { $named = Join-Path $OUT_DIR ("SlimeVR-Tracker-nRF_{0}-daxiong.uf2" -f $stamp) }
+else { $named = Join-Path $OUT_DIR ("SlimeVR-Tracker-nRF_{0}.uf2" -f $stamp) }
 Copy-Item -LiteralPath $uf2 -Destination $named -Force
-Copy-Item -LiteralPath $uf2 -Destination (Join-Path $OUT_DIR 'latest.uf2') -Force
+$latestName = if ($Daxiong) { 'latest-daxiong.uf2' } else { 'latest.uf2' }
+Copy-Item -LiteralPath $uf2 -Destination (Join-Path $OUT_DIR $latestName) -Force
 if (Test-Path $merged) {
-    Copy-Item -LiteralPath $merged -Destination (Join-Path $OUT_DIR 'latest.hex') -Force
+    $hexName = if ($Daxiong) { 'latest-daxiong.hex' } else { 'latest.hex' }
+Copy-Item -LiteralPath $merged -Destination (Join-Path $OUT_DIR $hexName) -Force
 }
 $rev = (& git -C $APP log -1 --format='%h %ad %s' --date=short 2>$null)
 $info = @(
