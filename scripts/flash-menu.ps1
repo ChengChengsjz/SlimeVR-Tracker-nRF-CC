@@ -204,6 +204,65 @@ function Show-Status {
     [void](Read-Host '  按回车返回菜单')
 }
 
+
+# ---------------- 引脚自检 ----------------
+function Invoke-PinTest {
+    Write-Title
+    $coms = Get-TrackerComPorts
+    if (-not $coms -or $coms.Count -eq 0) {
+        Write-Host '  没有检测到 tracker 串口。' -ForegroundColor Yellow
+        Write-Host '  说明：pintest 需要固件里包含该命令（排障固件 fake.uf2 已包含）。' -ForegroundColor DarkGray
+        return
+    }
+    Write-Host '  可用串口:' -ForegroundColor Cyan
+    for ($i = 0; $i -lt $coms.Count; $i++) {
+        Write-Host ("   [{0}] {1}" -f ($i + 1), $coms[$i])
+    }
+    Write-Host ''
+    $sel = Read-Host '  选择串口编号（回车取消）'
+    if ([string]::IsNullOrWhiteSpace($sel)) { return }
+    $idx = 0
+    if (-not [int]::TryParse($sel.Trim(), [ref]$idx) -or $idx -lt 1 -or $idx -gt $coms.Count) {
+        Write-Host '  编号无效' -ForegroundColor Red
+        Start-Sleep -Seconds 1
+        return
+    }
+    $port = $coms[$idx - 1]
+    Write-Host ''
+    Write-Host ("  正在对 {0} 运行引脚自检..." -f $port) -ForegroundColor Cyan
+    Write-Host '  提示：结果在 IMU 未焊接时最准确；已焊时芯片会负载焊盘。' -ForegroundColor DarkGray
+    Write-Host ''
+    $sp = $null
+    try {
+        $sp = New-Object System.IO.Ports.SerialPort $port, 115200, ([System.IO.Ports.Parity]::None), 8, ([System.IO.Ports.StopBits]::One)
+        $sp.DtrEnable = $true
+        $sp.Encoding = [System.Text.Encoding]::UTF8
+        $sp.Open()
+        Start-Sleep -Milliseconds 800
+        [void]$sp.ReadExisting()
+        $sp.Write("`r`npintest`r`n")
+        $deadline = (Get-Date).AddSeconds(6)
+        while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 150
+            $chunk = $sp.ReadExisting()
+            if ($chunk) { Write-Host $chunk -NoNewline }
+        }
+        Write-Host ''
+    } catch {
+        Write-Host ("  串口操作失败: {0}" -f $_.Exception.Message) -ForegroundColor Red
+    } finally {
+        if ($sp -and $sp.IsOpen) {
+            try {
+                $sp.Write("`r`nreboot`r`n")
+                Start-Sleep -Milliseconds 300
+                $sp.Close()
+            } catch { }
+        }
+    }
+    Write-Host ''
+    Write-Host '  已发送 reboot 恢复 SPI 引脚。' -ForegroundColor DarkGray
+}
+
 # ---------------- 主循环 ----------------
 while ($true) {
     Write-Title
@@ -219,9 +278,10 @@ while ($true) {
     Write-Host '   1) 刷入最新编译固件（自动进 UF2 并写入）' -ForegroundColor White
     Write-Host '   2) 从列表选择固件刷入'
     Write-Host '   3) 只进入 UF2 引导 / 查看当前状态'
-    Write-Host '   4) 退出'
+    Write-Host '   4) 运行引脚自检（pintest：检查 SPI/CS/INT 引脚是否损坏）' -ForegroundColor Magenta
+    Write-Host '   5) 退出'
     Write-Host ''
-    $choice = Read-Host '  请输入 0-4'
+    $choice = Read-Host '  请输入 0-5'
 
     switch ($choice.Trim()) {
         '0' {
@@ -277,9 +337,14 @@ while ($true) {
             Write-Host ''
             [void](Read-Host '  按回车返回菜单')
         }
-        '4' { return }
+        '4' {
+            Invoke-PinTest
+            Write-Host ''
+            [void](Read-Host '  按回车返回菜单')
+        }
+        '5' { return }
         default {
-            Write-Host '  请输入 1、2、3 或 4' -ForegroundColor Red
+            Write-Host '  请输入 0、1、2、3、4 或 5' -ForegroundColor Red
             Start-Sleep -Milliseconds 800
         }
     }

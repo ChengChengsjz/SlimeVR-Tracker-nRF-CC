@@ -1,16 +1,17 @@
 diff --git a/src/console.c b/src/console.c
-index 3c2df18..b1778ab 100644
+index 3c2df18..f7294b6 100644
 --- a/src/console.c
 +++ b/src/console.c
-@@ -7,6 +7,7 @@
+@@ -7,6 +7,8 @@
  #include "build_defines.h"
  #include "parse_args.h"
  #include "connection/pairing.h"
 +#include "selftest/selftest.h"
++#include "selftest/pintest.h"
  
  #if CONFIG_USB_DEVICE_STACK
  #define USB DT_NODELABEL(usbd)
-@@ -23,6 +24,9 @@
+@@ -23,6 +25,9 @@
  #endif
  #include <zephyr/drivers/gpio.h>
  #include <zephyr/sys/base64.h>
@@ -20,7 +21,7 @@ index 3c2df18..b1778ab 100644
  
  #include <ctype.h>
  
-@@ -223,6 +227,11 @@ static void print_battery(void)
+@@ -223,6 +228,11 @@ static void print_battery(void)
  	}
  }
  
@@ -32,12 +33,13 @@ index 3c2df18..b1778ab 100644
  static void print_info(void)
  {
  	print_board();
-@@ -537,6 +546,13 @@ static void console_thread(void)
+@@ -537,6 +547,14 @@ static void console_thread(void)
  
  	const char command_info[] = "info";
  	const char command_uptime[] = "uptime";
 +	const char command_diag[] = "diag";
 +	const char command_selftest[] = "selftest";
++	const char command_pintest[] = "pintest";
 +	extern uint32_t connection_packet_counts[8];
 +
 +extern uint8_t connection_get_server_protocol(void);
@@ -46,7 +48,7 @@ index 3c2df18..b1778ab 100644
  	const char command_reboot[] = "reboot";
  	const char command_shutdown[] = "shutdown";
  	const char command_battery[] = "battery";
-@@ -601,6 +617,27 @@ static void console_thread(void)
+@@ -601,6 +619,31 @@ static void console_thread(void)
  		{
  			print_info();
  		}
@@ -57,6 +59,10 @@ index 3c2df18..b1778ab 100644
 +		else if (strcmp(argv[0], command_selftest) == 0)
 +		{
 +			selftest_run();
++		}
++		else if (strcmp(argv[0], command_pintest) == 0)
++		{
++			pintest_run();
 +		}
 +		else if (strcmp(argv[0], command_pkts) == 0)
 +		{
@@ -74,7 +80,7 @@ index 3c2df18..b1778ab 100644
  		else if (strcmp(argv[0], command_uptime) == 0)
  		{
  			uint64_t uptime = k_uptime_ticks();
-@@ -677,7 +714,8 @@ static void console_thread(void)
+@@ -677,7 +720,8 @@ static void console_thread(void)
  		else if (strcmp(argv[0], command_dfu) == 0)
  		{
  #if ADAFRUIT_BOOTLOADER
@@ -84,7 +90,7 @@ index 3c2df18..b1778ab 100644
  #endif
  #if NRF5_BOOTLOADER
  			gpio_pin_configure(gpio_dev, 19, GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW);
-@@ -814,4 +852,4 @@ static void console_thread(void)
+@@ -814,4 +858,4 @@ static void console_thread(void)
  	}
  }
  
