@@ -36,24 +36,19 @@ function Get-BuildDir {
 function Find-LatestUf2 {
     $build = Get-BuildDir
     if (-not (Test-Path $build)) { return $null }
-    # 构建脚本会把产物拷到 build\latest.uf2
+    # 构建脚本的约定产物
     $latest = Join-Path $build 'latest.uf2'
     if (Test-Path $latest) { return (Get-Item -LiteralPath $latest) }
-    $top = Get-ChildItem $build -File -Filter '*.uf2' -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if ($top) { return $top }
-    Get-ChildItem $build -Recurse -Filter 'zephyr.uf2' -ErrorAction SilentlyContinue |
+    # 退回：build 根目录下的 uf2（按时间取最新），不看 .work 构建树
+    Get-ChildItem $build -Filter '*.uf2' -File -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
 }
 
 function Get-AllUf2 {
     $build = Get-BuildDir
     if (-not (Test-Path $build)) { return @() }
-    $list = @(Get-ChildItem $build -File -Filter '*.uf2' -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime -Descending)
-    if ($list.Count -gt 0) { return $list }
-    @(Get-ChildItem $build -Recurse -Filter 'zephyr.uf2' -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime -Descending)
+    Get-ChildItem $build -Filter '*.uf2' -File -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending
 }
 
 function Find-Uf2Volume {
@@ -173,7 +168,7 @@ function Invoke-Flash([string]$Uf2Path) {
 function Show-FirmwareList {
     $list = @(Get-AllUf2)
     if ($list.Count -eq 0) {
-        Write-Host ('  在 {0} 下没有找到 zephyr.uf2，请先编译。' -f (Get-BuildDir)) -ForegroundColor Yellow
+        Write-Host ('  在 {0} 下没有找到 .uf2，请先编译。' -f (Get-BuildDir)) -ForegroundColor Yellow
         return @()
     }
     Write-Host '  可用固件：' -ForegroundColor Cyan

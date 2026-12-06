@@ -11,11 +11,11 @@ $ErrorActionPreference = 'Stop'
 $CC = Split-Path $PSScriptRoot -Parent
 
 if ([string]::IsNullOrWhiteSpace($Uf2)) {
-    $cand = Join-Path $CC 'build\official\SlimeVR-Tracker-nRF\zephyr\zephyr.uf2'
-    if (Test-Path $cand) { $Uf2 = $cand }
+    $latest = Join-Path $CC 'build\latest.uf2'
+    if (Test-Path $latest) { $Uf2 = $latest }
 }
 if ([string]::IsNullOrWhiteSpace($Uf2)) {
-    $cand = Get-ChildItem (Join-Path $CC 'build') -Recurse -Filter 'zephyr.uf2' -ErrorAction SilentlyContinue |
+    $cand = Get-ChildItem (Join-Path $CC 'build') -Filter '*.uf2' -File -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($cand) { $Uf2 = $cand.FullName }
 }
