@@ -284,7 +284,7 @@ index 3dcd199..b985894 100644
  void qmc_mag_process(uint8_t *raw_m, float m[3]);
  
 diff --git a/src/sensor/sensor.h b/src/sensor/sensor.h
-index 6937125..503284b 100644
+index 6937125..1fb1957 100644
 --- a/src/sensor/sensor.h
 +++ b/src/sensor/sensor.h
 @@ -94,7 +94,7 @@ typedef struct sensor_mag {
@@ -296,7 +296,7 @@ index 6937125..503284b 100644
  	float (*temp_read)(float[3]); // deg C
  
  	void (*mag_process)(uint8_t*, float[3]); // use if magnetometer is present as an auxiliary sensor, from data read by IMU
-@@ -123,4 +123,7 @@ typedef struct sensor_imu {
+@@ -123,4 +123,10 @@ typedef struct sensor_imu {
  	int (*ext_setup)(sensor_ext_mode_t, const sensor_mag_t *mag, uint8_t mag_addr); // mag used for autonomous mode
  } sensor_imu_t;
  
@@ -306,6 +306,9 @@ index 6937125..503284b 100644
 +
 +/* 硬件诊断：打印 nRF/LSM6DSV/QMC 的寄存器与状态 */
 +void sensor_diag(void);
++
++/* 取当前融合四元数（自检/诊断用） */
++int sensor_get_quat(float *q);
 diff --git a/src/sensor/sensor_none.c b/src/sensor/sensor_none.c
 index 4c66340..eb9fad5 100644
 --- a/src/sensor/sensor_none.c
