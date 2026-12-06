@@ -21,7 +21,7 @@ index c5bbe4f..ce896e3 100644
 +# 硬件看门狗（卡死复位 + 连续复位回退 UF2）
 +CONFIG_WATCHDOG=y
 diff --git a/src/main.c b/src/main.c
-index cc2bc81..7dfa29d 100644
+index cc2bc81..875ff4b 100644
 --- a/src/main.c
 +++ b/src/main.c
 @@ -25,6 +25,7 @@
@@ -32,7 +32,7 @@ index cc2bc81..7dfa29d 100644
  
  #include <zephyr/sys/reboot.h>
  
-@@ -40,13 +41,19 @@ LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
+@@ -40,13 +41,22 @@ LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
  int main(void)
  {
  #ifdef NRF_RESET
@@ -48,11 +48,14 @@ index cc2bc81..7dfa29d 100644
 +	/* Watchdog resets that keep repeating mean the firmware is stuck: count them
 +	 * and fall back to the UF2 bootloader instead of needing a physical unplug. */
 +	watchdog_boot_check(dog_reset);
++	if (reset_pin_reset) {
++		watchdog_mark_clean(); /* 用户按键复位不算故障 */
++	}
 +
  #if BUTTON_EXISTS
  	if (CONFIG_0_SETTINGS_READ(CONFIG_0_IGNORE_RESET))
  		reset_pin_reset = false;
-@@ -124,6 +131,7 @@ int main(void)
+@@ -124,6 +134,7 @@ int main(void)
  			sys_user_shutdown();
  	}
  
@@ -62,10 +65,10 @@ index cc2bc81..7dfa29d 100644
  	return 0;
 diff --git a/src/system/watchdog.c b/src/system/watchdog.c
 new file mode 100644
-index 0000000..bfdc33f
+index 0000000..2493a0b
 --- /dev/null
 +++ b/src/system/watchdog.c
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,152 @@
 +/*
 +	SlimeVR Code is placed under the MIT license
 +	Copyright (c) 2025 SlimeVR Contributors
@@ -74,9 +77,6 @@ index 0000000..bfdc33f
 +
 +	A dedicated heartbeat thread feeds the hardware watchdog, so a hang in any
 +	other thread (sensor loop, console, power) eventually resets the tracker.
-+	Consecutive watchdog resets are counted in GPREGRET2, which survives soft
-+	resets; once the threshold is reached the device asks the Adafruit UF2
-+	bootloader to come up on the next boot, so it stays flashable over USB
 +	without a physical unplug.
 +*/
 +
@@ -99,7 +99,6 @@ index 0000000..bfdc33f
 +static const struct device *const wdt_dev = DEVICE_DT_GET(DT_NODELABEL(wdt0));
 +static int wdt_channel = -1;
 +static bool wdt_ready;
-+static uint8_t reset_count;
 +static bool healthy;
 +
 +/* 启动令牌：不依赖 bootloader 是否保留 RESETREAS/GPREGRET2。
@@ -118,7 +117,7 @@ index 0000000..bfdc33f
 +	bool known = (wdt_token_magic == WDT_TOKEN_MAGIC);
 +	bool dirty = known && (wdt_token == WDT_TOKEN_BOOT);
 +
-+	if (dirty) {
++	if (dirty || dog_reset) {
 +		wdt_faults++;
 +	} else {
 +		wdt_faults = 0; /* 干净启动（上电/正常重启/关机） */
@@ -178,6 +177,17 @@ index 0000000..bfdc33f
 +	return 0;
 +}
 +
++/* 软复位不会清 nRF 的 WDT：进 UF2 / 关机前必须停掉，否则 bootloader 里
++ * 8 秒后又被复位，UF2 盘会消失。 */
++void watchdog_stop(void)
++{
++	if (!wdt_ready) {
++		return;
++	}
++	wdt_disable(wdt_dev);
++	wdt_ready = false;
++}
++
 +void watchdog_feed(void)
 +{
 +	if (!wdt_ready) {
@@ -190,10 +200,6 @@ index 0000000..bfdc33f
 +	if (!healthy && k_uptime_get() > WDT_CLEAR_AFTER_MS) {
 +		watchdog_mark_clean();
 +		healthy = true;
-+		if (reset_count) {
-+			reset_count = 0;
-+			NRF_POWER->GPREGRET2 = 0;
-+		}
 +	}
 +}
 +
@@ -217,10 +223,10 @@ index 0000000..bfdc33f
 +K_THREAD_DEFINE(watchdog_thread_id, 512, watchdog_thread, NULL, NULL, NULL, 14, 0, 0);
 diff --git a/src/system/watchdog.h b/src/system/watchdog.h
 new file mode 100644
-index 0000000..0c1cf19
+index 0000000..22735d5
 --- /dev/null
 +++ b/src/system/watchdog.h
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,27 @@
 +/*
 +	SlimeVR Code is placed under the MIT license
 +	Copyright (c) 2025 SlimeVR Contributors
@@ -240,6 +246,9 @@ index 0000000..0c1cf19
 +
 +/* 标记本次启动已经健康结束（重启/关机前调用），避免被计入故障。 */
 +void watchdog_mark_clean(void);
++
++/* 停止看门狗（软复位/关机前调用，避免 bootloader 里被再次复位）。 */
++void watchdog_stop(void);
 +
 +/* Feed the watchdog; call from a thread that must keep running. */
 +void watchdog_feed(void);

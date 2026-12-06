@@ -1,16 +1,8 @@
 diff --git a/src/console.c b/src/console.c
-index 3c2df18..a44fda4 100644
+index 3c2df18..4139c9d 100644
 --- a/src/console.c
 +++ b/src/console.c
-@@ -5,6 +5,7 @@
- #include "sensor/calibration.h"
- #include "connection/esb.h"
- #include "build_defines.h"
-+#include "system/watchdog.h"
- #include "parse_args.h"
- #include "connection/pairing.h"
- 
-@@ -23,6 +24,8 @@
+@@ -23,6 +23,8 @@
  #endif
  #include <zephyr/drivers/gpio.h>
  #include <zephyr/sys/base64.h>
@@ -19,57 +11,17 @@ index 3c2df18..a44fda4 100644
  
  #include <ctype.h>
  
-@@ -225,13 +228,18 @@ static void print_battery(void)
- 
- static void print_info(void)
- {
-+	LOG_DBG("info: board");
- 	print_board();
- 	printk("\n");
-+	LOG_DBG("info: sensor");
- 	print_sensor();
- 	printk("\n");
-+	LOG_DBG("info: connection");
- 	print_connection();
- 	printk("\n");
-+	LOG_DBG("info: battery");
- 	print_battery();
-+	LOG_DBG("info: done");
- }
- 
- static void print_uptime(const uint64_t ticks, const char *name)
-@@ -578,6 +586,8 @@ static void console_thread(void)
- 	const char command_nvs[] = "nvs";
- 
- 	while (1) {
-+		/* 控制台线程始终存活：即使没有 IMU（sensor_loop 不启动）也不能让看门狗误复位 */
-+		watchdog_feed();
- #if USB_EXISTS
- 		char *line = console_getline();
- #else
-@@ -589,6 +599,7 @@ static void console_thread(void)
- 			continue;
- 		if(argc > 0)
- 			strtolower(argv[0]); // lower case the command
-+		LOG_DBG("console: exec %s", argv[0]);
- 		if(argc > 1)
- 			strtolower(argv[1]); // lower case the first argument
- 		// only care that the first words are matchable
-@@ -677,7 +688,12 @@ static void console_thread(void)
+@@ -677,7 +679,8 @@ static void console_thread(void)
  		else if (strcmp(argv[0], command_dfu) == 0)
  		{
  #if ADAFRUIT_BOOTLOADER
 -			sys_request_system_dfu_uf2(false);
-+			/* Set the UF2 magic and reset immediately: the deferred request is
-+			 * processed by the power thread and never runs when the sensor or
-+			 * main loop is wedged, which forces a physical reset. */
-+			NRF_POWER->GPREGRET = 0x57; // DFU_MAGIC_UF2_RESET
-+			watchdog_mark_clean(); /* 主动进 DFU 不算故障 */
-+			sys_reboot(SYS_REBOOT_COLD);
++			/* 同步入口：电源线程卡死时也要能进 UF2 */
++			sys_dfu_uf2_magic_reset();
  #endif
  #if NRF5_BOOTLOADER
  			gpio_pin_configure(gpio_dev, 19, GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW);
-@@ -814,4 +830,4 @@ static void console_thread(void)
+@@ -814,4 +817,4 @@ static void console_thread(void)
  	}
  }
  

@@ -1,0 +1,48 @@
+diff --git a/src/sensor/sensor.c b/src/sensor/sensor.c
+index 3a566e3..5865e12 100644
+--- a/src/sensor/sensor.c
++++ b/src/sensor/sensor.c
+@@ -31,6 +31,7 @@
+ 
+ #include "fusion/fusions.h"
+ #include "sensors.h"
++#include "mag/QMC6309.h"
+ 
+ #include "sensor.h"
+ 
+@@ -328,7 +329,17 @@ int sensor_scan(void)
+ 				sensor_mag_dev.addr = 0x00; // reset magnetometer data
+ 				sensor_mag_dev_reg = 0xFF;
+ 			}
++			/* 磁力计挂在 IMU 的 I2C 主控后面，上电后需要一点时间才会应答；只扫一次时冷启动常读回 0x00，这里重试几次。 */
++			for (int attempt = 0; attempt < 10 && mag_id < 0; attempt++)
++			{
++				if (attempt > 0)
++				{
++					k_msleep(100);
++					sensor_mag_dev.addr = 0x00;
++					sensor_mag_dev_reg = 0xFF;
++				}
+ 			mag_id = sensor_scan_mag_ext(sensor_interface_ext_get(), &sensor_mag_dev.addr, &sensor_mag_dev_reg);
++			}
+ 			if (mag_id >= 0 && mag_id < (int)ARRAY_SIZE(sensor_mags) && sensor_mags[mag_id] != NULL && sensor_mags[mag_id] != &sensor_mag_none)
+ 			{
+ 				err = sensor_interface_register_sensor_mag_ext(sensor_mag_dev.addr, sensor_mags[mag_id]->ext_min_burst, sensor_mags[mag_id]->ext_burst);
+@@ -338,7 +349,8 @@ int sensor_scan(void)
+ 					mag_id = -1;
+ 					LOG_ERR("Failed to register magnetometer external interface");
+ 				}
+-			}
++				/* QMC6309H 与 QMC6309 共用同一个驱动，靠地址区分：0x0C 是 H 版。 */
++						}
+ 		}
+ 	}
+ #endif
+@@ -1175,6 +1187,7 @@ void sensor_loop(void)
+ 		if (main_suspended) // TODO:
+ 			k_thread_suspend(&sensor_thread_id);
+ 
++		/* 传感器线程是必须持续运行的路径：卡死时让看门狗复位并回退到 UF2 */
+ 		main_running = true;
+ 	}
+ }

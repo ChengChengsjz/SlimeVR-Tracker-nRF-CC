@@ -50,17 +50,16 @@ powershell -File scripts\flash-tracker-uf2.ps1         # 刷入 NICENANO 盘
 
 | 补丁 | 作用 |
 |---|---|
-| `0001-windows-skip-compile-commands-symlink` | Windows 无开发者模式时跳过 clangd 符号链接，避免 CMake 失败 |
-| `0002-lsm6dsv-ext-hub-and-prefetch` | **LSM6DSV sensor-hub 事务重写**：加速度计 DRDY 触发、hub 页读状态、干净基线校验、settle 时序；并把磁力计数据读改为**连续预取**（hub 常驻，采样时只读输出寄存器，双读比对 + 失败回退） |
-| `0003-mag-scan-retry-and-variant` | 磁力计冷启动补扫（6×50ms + 最多 3 次延时补扫）；按地址判定 QMC6309H；传感器线程喂看门狗 |
-| `0004-external-3v3-regulator-enable` | **电池供电修复**：无 VBUS（电池）时强驱动 P0.13 使能外部 3V3 稳压器，插 USB 时保持原下拉 |
-| `0005-dfu-immediate` | `dfu` 命令直接写 `GPREGRET=0x57` 并重启，绕过可能卡死的电源线程 |
-| `0006-mag-scan-qmc6309-at-0x0c` | 扫描表新增 0x0C 地址组（该模块的 QMC6309H 在 0x0C，官方表只有 0x7C） |
-| `0007-qmc6309-ext-timing` | 磁力计 DRDY 超时 2ms→10ms、`Data not ready` 日志限频、初始化软复位 |
-| `0009-qmc6309h-variant` | QMC6309H 变种：不支持 1Hz/10Hz 档，自动改用 50Hz |
-| `0010-watchdog-uf2-fallback` | **看门狗 + UF2 兜底**：连续 3 次看门狗复位后自动写 `GPREGRET=0x57` 重启进 UF2 引导，避免"卡死必须人肉复位" |
+| `0001-windows-skip-compile-commands-symlink` | Windows 无开发者模式时跳过 clangd 符号链接（Zephyr 会强制打开 compile_commands，脚本传 OFF 无效） |
+| `0002-lsm6dsv-ext-hub-transaction` | **sensor-hub 事务重写**：accel DRDY 触发、hub 页读状态、干净基线校验、NACK 判定、settle 时序 —— 这是磁力计能出数的根因修复 |
+| `0003-mag-scan-retry` | EXT 磁力计冷启动补扫：10 次 × 100ms |
+| `0004-external-3v3-regulator-enable` | **电池供电修复**：无 VBUS 时强驱 P0.13 使能外部 3V3 |
+| `0005-dfu-immediate` | `dfu` 命令走最小同步入口（见 0011），电源线程卡死时也能进 UF2 |
+| `0007-qmc6309-ext-timing` | 磁力计 DRDY 预算 5ms + `Data not ready` 日志限频 |
+| `0010-watchdog-uf2-fallback` | 看门狗模块：独立心跳线程喂狗、启动令牌计数、连续 3 次不健康自动进 UF2 |
+| `0011-power-dfu-and-wdt` | `power.c` 最小同步 DFU 入口；软复位/关机前 `watchdog_stop()`（nRF WDT 不被软复位清除，否则 UF2 窗口只有 8 秒） |
 
-> 补丁按文件生成，同一个文件的多处改动会落在同一个补丁里（例如 0003 同时含扫描补扫与看门狗喂狗）。
+> 补丁按文件生成，同一文件的多处改动落在同一个补丁里。相对官方新增源码约 325 行（其中 179 行是独立看门狗模块）。
 
 ## 已知问题
 

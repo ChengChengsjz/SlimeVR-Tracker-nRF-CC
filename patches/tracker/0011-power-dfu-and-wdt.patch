@@ -1,0 +1,60 @@
+diff --git a/src/system/power.c b/src/system/power.c
+index 033a77d..ec06a20 100644
+--- a/src/system/power.c
++++ b/src/system/power.c
+@@ -26,6 +26,7 @@
+ #include "battery_tracker.h"
+ #include "connection/connection.h"
+ #include "system.h"
++#include "watchdog.h"
+ #include "led.h"
+ #include "connection/esb.h"
+ #include "usb.h"
+@@ -322,6 +323,15 @@ void sys_request_system_dfu_uf2(bool immediate)
+ 	sys_power_state_request(POWER_REQUEST_UF2);
+ }
+ 
++/* 最小同步入口：不经过任何线程/子系统关闭流程，卡死状态下也能进 UF2。 */
++void sys_dfu_uf2_magic_reset(void)
++{
++	watchdog_mark_clean(); /* 主动请求，不算故障 */
++	watchdog_stop();       /* 别让 WDT 在 bootloader 里把 UF2 踢掉 */
++	NRF_POWER->GPREGRET = 0x57; // DFU_MAGIC_UF2_RESET
++	sys_reboot(SYS_REBOOT_COLD);
++}
++
+ void sys_request_system_dfu_serial(bool immediate)
+ {
+ 	if (immediate)
+@@ -381,6 +391,8 @@ static void sys_WOM(bool force) // TODO: if IMU interrupt does not exist what do
+ 
+ static void sys_system_off(bool silent) // TODO: add timeout
+ {
++	watchdog_stop(); /* 关机流程里别被狗咬一口再重启 */
++
+ 	LOG_INF("System off requested");
+ 	configure_system_off(); // Common subsystem shutdown and prepare sense pins
+ 	int64_t start_time = k_uptime_get();
+@@ -422,6 +434,8 @@ static void sys_system_off(bool silent) // TODO: add timeout
+ 
+ static void sys_system_reboot(void) // TODO: add timeout
+ {
++	watchdog_mark_clean(); /* 主动重启不算故障 */
++	watchdog_stop();       /* nRF WDT 不被软复位清除 */
+ 	LOG_INF("System reboot requested");
+ 	configure_system_off(); // Common subsystem shutdown and prepare sense pins
+ //	sensor_retained_write();
+diff --git a/src/system/power.h b/src/system/power.h
+index 8d32e64..90381ac 100644
+--- a/src/system/power.h
++++ b/src/system/power.h
+@@ -33,6 +33,9 @@ void sys_request_system_silent_off(bool immediate);
+ void sys_request_system_dfu_uf2(bool immediate);
+ void sys_request_system_dfu_serial(bool immediate);
+ 
++/* 最小同步 DFU：直接写 magics 并重启，不经过电源线程 */
++void sys_dfu_uf2_magic_reset(void);
++
+ bool vin_read(void);
+ 
+ enum power_state_request {

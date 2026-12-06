@@ -1,5 +1,5 @@
 diff --git a/src/sensor/imu/LSM6DSV.c b/src/sensor/imu/LSM6DSV.c
-index 110fb2c..46b9c8a 100644
+index 110fb2c..b99ecea 100644
 --- a/src/sensor/imu/LSM6DSV.c
 +++ b/src/sensor/imu/LSM6DSV.c
 @@ -316,6 +316,12 @@ int lsm_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag_a
@@ -15,7 +15,7 @@ index 110fb2c..46b9c8a 100644
  			// enable internal pull-up for auxiliary I2C
  			err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_IF_CFG, 0x58); // SHUB_PU_EN, INT H_LACTIVE active low, PP_OD open-drain
  			sensor_interface_ext_configure(&sensor_ext_lsm6dsv);
-@@ -332,74 +338,251 @@ int lsm_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag_a
+@@ -332,74 +338,151 @@ int lsm_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag_a
  	return err;
  }
  
@@ -190,10 +190,6 @@ index 110fb2c..46b9c8a 100644
 +	return err ? err : page_err;
 +}
 +
-+static void lsm_ext_prefetch_stop(void);
-+static int lsm_ext_prefetch_read(uint8_t *buf, uint8_t len);
-+static int lsm_ext_prefetch_arm(uint8_t addr, uint8_t sub, uint8_t len);
-+
 +int lsm_ext_write(const uint8_t addr, const uint8_t *buf, uint32_t num_bytes)
 +{
 +	if (!buf || num_bytes != 2) {
@@ -201,122 +197,26 @@ index 110fb2c..46b9c8a 100644
 +		return -EINVAL;
 +	}
 +	int err = lsm_ext_transaction(addr, buf[0], 0, &buf[1], NULL, 0);
-+	lsm_ext_prefetch_stop(); /* 配置被改写，旧的预取数据失效 */
 +	if (err) {
 +		LOG_WRN("External write failed (err %d)", err);
 +	}
- 	return err;
- }
- 
-+/* ---- 连续预取 ---------------------------------------------------------
-+ * QMC6309 每拍都要读同一个数据寄存器。若每次都走完整的 quiesce/arm/settle
-+ * 事务（约 2ms），50Hz 采样也要占掉 10% 的循环时间。这里在第一次读之后把
-+ * hub 留在连续模式：每次采样只读 STATUS_MASTER 再取 SENSOR_HUB_x（几百 us）。
-+ * 读到的数据可能被 hub 异步刷新，故双读比对；不一致时回退到完整事务。
-+ */
-+static struct {
-+	uint8_t addr;
-+	uint8_t sub;
-+	uint8_t len;
-+	bool active;
-+} ext_pf;
-+
-+static int lsm_ext_prefetch_arm(uint8_t addr, uint8_t sub, uint8_t len)
-+{
-+	int err = lsm_ext_page(true);
-+	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_MASTER_CONFIG, LSM6DSV_RST_MASTER_REGS);
-+	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_MASTER_CONFIG, 0x00);
-+	uint8_t slave[3] = {
-+		(uint8_t)((addr << 1) | 0x01),
-+		sub,
-+		(uint8_t)(LSM6DSV_SHUB_ODR_240HZ | len),
-+	};
-+	err |= ssi_burst_write(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_SLV0_ADD, slave, sizeof(slave));
-+	/* 不带 WRITE_ONCE：hub 会按 SHUB_ODR 持续刷新输出寄存器 */
-+	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_MASTER_CONFIG, LSM6DSV_MASTER_ON);
-+	err |= lsm_ext_page(false);
-+	if (err) {
-+		ext_pf.active = false;
-+		return err;
-+	}
-+	ext_pf.addr = addr;
-+	ext_pf.sub = sub;
-+	ext_pf.len = len;
-+	ext_pf.active = true;
-+	return 0;
-+}
-+
-+static int lsm_ext_prefetch_read(uint8_t *buf, uint8_t len)
-+{
-+	uint8_t status = 0;
-+	int err = lsm_ext_page(true);
-+	err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_STATUS_MASTER, &status);
-+	if (err || !(status & LSM6DSV_SENS_HUB_ENDOP)) {
-+		lsm_ext_page(false);
-+		return -EAGAIN;
-+	}
-+	uint8_t a[8] = {0}, b[8] = {0};
-+	err = ssi_burst_read(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_SENSOR_HUB_1, a, len);
-+	err |= ssi_burst_read(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_SENSOR_HUB_1, b, len);
-+	lsm_ext_page(false);
-+	if (err) {
-+		return err;
-+	}
-+	if (memcmp(a, b, len) != 0) {
-+		return -EAGAIN; /* 读取期间被刷新，交给完整事务重试 */
-+	}
-+	memcpy(buf, b, len);
-+	return 0;
-+}
-+
-+static void lsm_ext_prefetch_stop(void)
-+{
-+	if (!ext_pf.active) {
-+		return;
-+	}
-+	ext_pf.active = false;
-+	lsm_ext_page(true);
-+	ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_MASTER_CONFIG, 0x00);
-+	k_usleep(LSM6DSV_SHUB_SETTLE_US); /* 让刚停下的 epoch 收尾 */
-+	lsm_ext_page(false);
++	return err;
 +}
 +
 +int lsm_ext_write_read(const uint8_t addr, const uint8_t *write_buf, size_t num_write, uint8_t *read_buf,
-+	       size_t num_read)
++		       size_t num_read)
 +{
 +	if (!write_buf || !read_buf || num_write != 1 || num_read < 1 || num_read > 8) {
 +		LOG_ERR("Unsupported write_read");
 +		return -EINVAL;
 +	}
-+
-+	uint8_t sub = write_buf[0];
-+
-+	/* 快路径：hub 已经在连续刷新同一寄存器，只取输出即可。 */
-+	if (ext_pf.active && ext_pf.addr == addr && ext_pf.sub == sub &&
-+	    ext_pf.len == (uint8_t)num_read) {
-+		if (lsm_ext_prefetch_read(read_buf, (uint8_t)num_read) == 0) {
-+			return 0;
-+		}
-+		lsm_ext_prefetch_stop();
-+	} else if (ext_pf.active) {
-+		/* 请求的是另一个寄存器（例如 STAT）：必须先停掉预取，
-+		 * 否则 hub 停摆后输出寄存器保持旧值，下一次数据读会拿到冻结数据。 */
-+		lsm_ext_prefetch_stop();
-+	}
-+
-+	int err = lsm_ext_transaction(addr, sub, (uint8_t)num_read, NULL, read_buf, (uint8_t)num_read);
++	int err = lsm_ext_transaction(addr, write_buf[0], (uint8_t)num_read, NULL, read_buf, (uint8_t)num_read);
 +	if (err) {
 +		LOG_WRN("External read failed (err %d)", err);
-+		return err;
 +	}
-+
-+	/* 多字节块读（磁力计数据）之后让 hub 继续跑，下一拍走快路径 */
-+	if (num_read >= 3) {
-+		lsm_ext_prefetch_arm(addr, sub, (uint8_t)num_read);
-+	}
-+	return 0;
-+}
-+
+ 	return err;
+ }
+ 
 +
  const sensor_imu_t sensor_imu_lsm6dsv = {
  	*lsm_init,
