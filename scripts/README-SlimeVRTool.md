@@ -1,5 +1,7 @@
 # SlimeVR Tracker / Receiver Tool
 
+源码: `scripts\slimevr_tool.py`；打包脚本: `scripts\build-exe.ps1`。
+
 一个窗口里搞定 Tracker 与 Receiver 的刷写、连接和调试命令，替代原来的
 `flash-menu.ps1` / `serial-monitor.ps1` 交互式菜单。
 
@@ -51,7 +53,7 @@ PowerShell 菜单。
 ## 从源码构建 exe
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tool\build-exe.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-exe.ps1
 ```
 
 产物：`scripts\SlimeVRTool.exe`（单文件，约 11 MB，无需安装 Python）。
@@ -65,7 +67,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tool\build-exe.ps1
 ## 直接跑（不打包）
 
 ```powershell
-<python> tool\slimevr_tool.py
+<python> scripts\slimevr_tool.py
 ```
 
 在源码目录里跑时，工作区根目录由脚本位置自动推断（寻找包含 `SlimeVR-Tracker-nRF`

@@ -23,7 +23,5 @@
 **/__pycache__/
 *.log
 *.bak
-# ---- tool/ 打包中间产物（exe 本身提交在 scripts/ 下）----
-/tool/build_pyi/
-/tool/dist/
-/tool/__pycache__/
+# ---- pyinstaller 中间产物（打包好的 exe 提交在 scripts/ 下）----
+/scripts/__pycache__/
