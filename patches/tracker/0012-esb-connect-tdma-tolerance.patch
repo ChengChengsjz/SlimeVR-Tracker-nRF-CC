@@ -1,5 +1,5 @@
 diff --git a/src/connection/esb.c b/src/connection/esb.c
-index d3aa9dc..3a185ac 100644
+index d3aa9dc..1d66df1 100644
 --- a/src/connection/esb.c
 +++ b/src/connection/esb.c
 @@ -219,6 +219,7 @@ void event_handler(struct esb_evt const *event)
@@ -19,7 +19,18 @@ index d3aa9dc..3a185ac 100644
  	LOG_INF("ESB state change: %d -> %d", old_state, state);
  }
  
-@@ -533,14 +536,21 @@ void connect_to_dongle() {
+@@ -495,6 +498,10 @@ void esb_send_ping() {
+ 	esb_set_tracker_state(ping_request.return_state);
+ }
+ 
++int esb_get_tx_errors(void) {
++	return tx_errors;
++}
++
+ bool esb_ready(void) {
+ 	return esb_initialized && esb_get_tracker_state() == CONNECTED;
+ }
+@@ -533,14 +540,21 @@ void connect_to_dongle() {
  	clocks_start();
  	if(esb_initialize(true, false) != 0)
  		return;
@@ -43,7 +54,7 @@ index d3aa9dc..3a185ac 100644
  }
  
  bool should_raise_errors() {
-@@ -668,6 +678,7 @@ static void esb_thread(void)
+@@ -668,6 +682,7 @@ static void esb_thread(void)
  				clocks_allow_stopping(true);
  				if(tx_errors >= TX_ERROR_THRESHOLD)
  				{
@@ -51,3 +62,17 @@ index d3aa9dc..3a185ac 100644
  					esb_set_tracker_state(CONNECTION_ERROR);
  				}
  				else if (tx_errors < TX_ERROR_THRESHOLD && get_status(SYS_STATUS_CONNECTION_ERROR))
+diff --git a/src/connection/esb.h b/src/connection/esb.h
+index 8db6825..e28b0f2 100644
+--- a/src/connection/esb.h
++++ b/src/connection/esb.h
+@@ -150,4 +150,7 @@ bool esb_wait_state_change(enum esb_tracker_state from_state, uint32_t timeout_m
+ #define ESB_CHANNELS 78, 76, 80, 82, 74, 72, 52, 50, 24, 48, 70, 68, 46, 44, 20, 54, 56, 28, 30, 6, 8, 10, 12, 14, 16, 18, 32, 34, 36, 38, 40, 42, 58, 60, 62, 64, 66
+ 
+ #define ESB_SEARCH_TIMEOUT 30000
+-#define ESB_SEARCH_DONGLES_PAIRING 2000
+\ No newline at end of file
++#define ESB_SEARCH_DONGLES_PAIRING 2000
++
++/* TX 失败计数（自检用） */
++int esb_get_tx_errors(void);

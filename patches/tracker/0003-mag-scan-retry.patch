@@ -1,8 +1,12 @@
 diff --git a/src/sensor/sensor.c b/src/sensor/sensor.c
-index 3a566e3..f865a6e 100644
+index 3a566e3..da530c7 100644
 --- a/src/sensor/sensor.c
 +++ b/src/sensor/sensor.c
-@@ -31,6 +31,7 @@
+@@ -28,9 +28,11 @@
+ 
+ #include <math.h>
+ #include <hal/nrf_gpio.h>
++#include <hal/nrf_ficr.h>
  
  #include "fusion/fusions.h"
  #include "sensors.h"
@@ -10,7 +14,7 @@ index 3a566e3..f865a6e 100644
  
  #include "sensor.h"
  
-@@ -293,7 +294,7 @@ int sensor_scan(void)
+@@ -293,7 +295,7 @@ int sensor_scan(void)
  		if (!err)
  		{
  			LOG_INF("Scanning bus for magnetometer through IMU passthrough");
@@ -19,7 +23,7 @@ index 3a566e3..f865a6e 100644
  			{
  				sensor_mag_dev.addr &= 0x7F;
  			}
-@@ -315,11 +316,14 @@ int sensor_scan(void)
+@@ -315,11 +317,14 @@ int sensor_scan(void)
  	if (mag_id < 0 && (sensor_imu_dev_reg & 0x80)) // SPI IMU
  	{
  		// IMU may support I2CM if the magnetometer is connected through the IMU
@@ -35,7 +39,7 @@ index 3a566e3..f865a6e 100644
  			{
  				sensor_mag_dev.addr &= 0x7F;
  			}
-@@ -328,7 +332,17 @@ int sensor_scan(void)
+@@ -328,7 +333,17 @@ int sensor_scan(void)
  				sensor_mag_dev.addr = 0x00; // reset magnetometer data
  				sensor_mag_dev_reg = 0xFF;
  			}
@@ -53,7 +57,7 @@ index 3a566e3..f865a6e 100644
  			if (mag_id >= 0 && mag_id < (int)ARRAY_SIZE(sensor_mags) && sensor_mags[mag_id] != NULL && sensor_mags[mag_id] != &sensor_mag_none)
  			{
  				err = sensor_interface_register_sensor_mag_ext(sensor_mag_dev.addr, sensor_mags[mag_id]->ext_min_burst, sensor_mags[mag_id]->ext_burst);
-@@ -338,7 +352,8 @@ int sensor_scan(void)
+@@ -338,7 +353,8 @@ int sensor_scan(void)
  					mag_id = -1;
  					LOG_ERR("Failed to register magnetometer external interface");
  				}
@@ -63,7 +67,7 @@ index 3a566e3..f865a6e 100644
  		}
  	}
  #endif
-@@ -878,8 +893,7 @@ void sensor_loop(void)
+@@ -878,8 +894,7 @@ void sensor_loop(void)
  			bool mag_read = false;
  			if (mag_manual && (k_uptime_get() - last_mag_time > mag_interval)) // some magnetometer do not have int pin // TODO: implement for magnetometer that does, or read status byte
  			{
@@ -73,7 +77,7 @@ index 3a566e3..f865a6e 100644
  			}
  #if DEBUG
  			if (valid_acquisition)
-@@ -1175,6 +1189,7 @@ void sensor_loop(void)
+@@ -1175,6 +1190,7 @@ void sensor_loop(void)
  		if (main_suspended) // TODO:
  			k_thread_suspend(&sensor_thread_id);
  
@@ -81,3 +85,67 @@ index 3a566e3..f865a6e 100644
  		main_running = true;
  	}
  }
+@@ -1217,3 +1233,63 @@ void main_imu_restart(void)
+ 	if (main_ok) // only restart fusion if initialized
+ 		sensor_fusion->init(gyro_actual_time, accel_actual_time, mag_actual_time);
+ }
++
++
++/* 诊断：读 nRF FICR、LSM6DSV（原始 SPI）、QMC（当前注册的 MAG 接口）。
++ * 不依赖传感器是否已注册——IMU 用 DT 的 SPI 设备直读，用于判断“芯片是否还活着”。 */
++void sensor_diag(void)
++{
++	uint8_t v = 0;
++	int e = 0;
++
++	printk("\n== nRF52840 ==\n");
++	uint64_t devid = ((uint64_t)NRF_FICR->DEVICEID[1] << 32) | NRF_FICR->DEVICEID[0];
++	printk("DEVICEID: 0x%012llx\n", devid);
++	printk("PART: 0x%08X (nRF52840=0x00052840)\n", NRF_FICR->INFO.PART);
++
++	printk("\n== LSM6DSV ==\n");
++	if (sensor_interface_dev_is_registered(SENSOR_INTERFACE_DEV_IMU)) {
++		uint8_t regs[] = {0x0F, 0x10, 0x11, 0x12, 0x1E};
++		const char *names[] = {"WHO_AM_I(0x0F)","CTRL1_XL(0x10)","CTRL2_G(0x11)","CTRL3_C(0x12)","STATUS(0x1E)"};
++		for (int i = 0; i < 5; i++) {
++			e = ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, regs[i], &v);
++			printk("%s = 0x%02X  err=%d\n", names[i], v, e);
++		}
++	}
++#if SENSOR_IMU_SPI_EXISTS
++	else if (spi_is_ready_dt(&sensor_imu_spi_dev)) {
++		/* IMU 未注册：用 DT 原始 SPI 读 WHO_AM_I 判断芯片是否存活 */
++		uint8_t r = 0x0F | 0x80;
++		uint8_t rbuf[2] = {0, 0};
++		struct spi_buf tx_buf = {.buf = &r, .len = 1};
++		const struct spi_buf_set tx = {.buffers = &tx_buf, .count = 1};
++		struct spi_buf rx_buf = {.buf = rbuf, .len = 2};
++		const struct spi_buf_set rx = {.buffers = &rx_buf, .count = 1};
++		e = spi_transceive_dt(&sensor_imu_spi_dev, &tx, &rx);
++		printk("WHO_AM_I(0x0F) raw = 0x%02X  err=%d\n", rbuf[1], e);
++	} else {
++		printk("SPI 设备未就绪\n");
++	}
++#else
++	else {
++		printk("无 SPI IMU 总线\n");
++	}
++#endif
++
++	printk("\n== QMC 磁力计（当前注册的 MAG 接口）==\n");
++	if (sensor_mag_dev.addr == 0 || (sensor_mag_dev.addr & 0x7F) == 0x7F) {
++		printk("磁力计未注册（addr=0x%02X），跳过。\n", sensor_mag_dev.addr);
++	} else {
++		e = ssi_reg_read_byte(SENSOR_INTERFACE_DEV_MAG, 0x00, &v);
++		printk("CHIP_ID(0x00) = 0x%02X  err=%d  [QMC6309=0x90, QMC6310=0x80]\n", v, e);
++		e = ssi_reg_read_byte(SENSOR_INTERFACE_DEV_MAG, 0x09, &v);
++		printk("STAT(0x09)    = 0x%02X  err=%d\n", v, e);
++		printk("  NVM_LOAD_DONE(D4)=%d NVM_RDY(D3)=%d ST_RDY(D2)=%d OVFL(D1)=%d DRDY(D0)=%d\n",
++			(v>>4)&1, (v>>3)&1, (v>>2)&1, (v>>1)&1, v&1);
++		e = ssi_reg_read_byte(SENSOR_INTERFACE_DEV_MAG, 0x0A, &v);
++		printk("CTRL1(0x0A)  = 0x%02X  err=%d\n", v, e);
++		e = ssi_reg_read_byte(SENSOR_INTERFACE_DEV_MAG, 0x0B, &v);
++		printk("CTRL2(0x0B)  = 0x%02X  err=%d\n", v, e);
++	}
++	printk("\n");
++}

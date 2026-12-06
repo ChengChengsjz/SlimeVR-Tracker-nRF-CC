@@ -1,0 +1,30 @@
+diff --git a/src/sensor/interface.c b/src/sensor/interface.c
+index 641467f..e5861b2 100644
+--- a/src/sensor/interface.c
++++ b/src/sensor/interface.c
+@@ -375,3 +375,12 @@ int ssi_burst_read_interval(enum sensor_interface_dev dev, uint8_t start_addr, u
+ #endif
+ 	return err;
+ }
++
++bool sensor_interface_dev_is_registered(enum sensor_interface_dev dev)
++{
++	if (dev == SENSOR_INTERFACE_DEV_IMU)
++		return sensor_interface_dev_spi[dev] != NULL || sensor_interface_dev_i2c[dev] != NULL;
++	// MAG
++	return sensor_interface_dev_spi[dev] != NULL || sensor_interface_dev_i2c[dev] != NULL || ext_ssi != NULL;
++}
++
+diff --git a/src/sensor/interface.h b/src/sensor/interface.h
+index 2893802..2bac908 100644
+--- a/src/sensor/interface.h
++++ b/src/sensor/interface.h
+@@ -93,4 +93,6 @@ int ssi_burst_read_interval(enum sensor_interface_dev dev, uint8_t start_addr, u
+ #define SENSOR_MAG_EXISTS true
+ #endif
+ 
+-#endif
+\ No newline at end of file
++#endif
++
++bool sensor_interface_dev_is_registered(enum sensor_interface_dev dev);

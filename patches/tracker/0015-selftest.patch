@@ -1,0 +1,82 @@
+diff --git a/src/selftest/selftest.c b/src/selftest/selftest.c
+new file mode 100644
+index 0000000..841355a
+--- /dev/null
++++ b/src/selftest/selftest.c
+@@ -0,0 +1,54 @@
++/*
++	SlimeVR Code is placed under the MIT license
++	Copyright (c) 2025 SlimeVR Contributors
++
++	系统自检：
++	  1) 芯片存在性诊断（nRF FICR / LSM6DSV WHO_AM_I / QMC 状态寄存器）
++	  2) ESB 发送链路测试（观察正常数据流的 ACK 情况）
++
++	目的：把「固件 / nRF52840 本体 / 传感器芯片」三类故障分开定位。
++	- 传感器返回正确寄存器值 → 芯片活着；
++	- 正常数据流持续被 dongle 以 CRC 校验通过并 ACK（tx_errors 不涨）→ nRF 射频+数据通路完好。
++*/
++
++#include "selftest.h"
++
++#include <zephyr/kernel.h>
++
++#include "sensor/sensor.h"   /* sensor_diag() */
++#include "connection/esb.h"  /* esb_ready() / esb_get_tx_errors() */
++
++#define SELFTEST_TX_OBSERVE_MS 2000
++
++static void selftest_tx(void)
++{
++	if (!esb_ready()) {
++		printk("\n[TX链路] 未连接 dongle（ESB state != CONNECTED），跳过。\n");
++		printk("[TX链路] 请先让 tracker 连上 dongle 再运行 selftest。\n");
++		return;
++	}
++
++	/* ESB 层自带 CRC16 + 硬件自动 ACK：正常数据流（在 TDMA 窗口内）被 dongle
++	 * 收到并通过 CRC 时会回 ACK，tx_errors 下降；射频/数据通路异常时 ACK 丢失，
++	 * tx_errors 上升。这里直接观察正常数据流，不做越窗注入。 */
++	int start = esb_get_tx_errors();
++	printk("\n[TX链路] 观察 %d ms 内正常数据流的 ACK 情况...\n", SELFTEST_TX_OBSERVE_MS);
++	k_msleep(SELFTEST_TX_OBSERVE_MS);
++	int end = esb_get_tx_errors();
++
++	printk("[TX链路] tx_errors: %d -> %d\n", start, end);
++	if (end <= start + 5) {
++		printk("[TX链路] 结论：正常数据流持续被 dongle ACK（CRC 通过），nRF52840 射频+数据通路完好\n");
++	} else {
++		printk("[TX链路] 结论：tx_errors 明显上升，射频或数据通路可能异常（也可能是 TDMA 漂移）\n");
++	}
++	printk("[TX链路] 连接状态: %s\n", esb_ready() ? "仍为 CONNECTED" : "已断开");
++}
++
++void selftest_run(void)
++{
++	printk("\n===== 系统自检 =====\n");
++	sensor_diag(); /* 芯片存在性诊断 */
++	selftest_tx(); /* 发送链路测试 */
++	printk("===== 自检结束 =====\n\n");
++}
+\ No newline at end of file
+diff --git a/src/selftest/selftest.h b/src/selftest/selftest.h
+new file mode 100644
+index 0000000..b0ecc0d
+--- /dev/null
++++ b/src/selftest/selftest.h
+@@ -0,0 +1,14 @@
++/*
++	SlimeVR Code is placed under the MIT license
++	Copyright (c) 2025 SlimeVR Contributors
++
++	系统自检（System Self-Test）
++*/
++
++#ifndef SELFTEST_H
++#define SELFTEST_H
++
++/* 运行全部自检：芯片存在性诊断 + ESB 发送链路测试。 */
++void selftest_run(void);
++
++#endif /* SELFTEST_H */
+\ No newline at end of file

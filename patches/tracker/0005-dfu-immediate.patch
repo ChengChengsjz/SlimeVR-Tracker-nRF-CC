@@ -1,17 +1,62 @@
 diff --git a/src/console.c b/src/console.c
-index 3c2df18..4139c9d 100644
+index 3c2df18..1da7010 100644
 --- a/src/console.c
 +++ b/src/console.c
-@@ -23,6 +23,8 @@
+@@ -7,6 +7,7 @@
+ #include "build_defines.h"
+ #include "parse_args.h"
+ #include "connection/pairing.h"
++#include "selftest/selftest.h"
+ 
+ #if CONFIG_USB_DEVICE_STACK
+ #define USB DT_NODELABEL(usbd)
+@@ -23,6 +24,9 @@
  #endif
  #include <zephyr/drivers/gpio.h>
  #include <zephyr/sys/base64.h>
 +#include <zephyr/sys/reboot.h>
 +#include <hal/nrf_power.h>
++#include <hal/nrf_ficr.h>
  
  #include <ctype.h>
  
-@@ -677,7 +679,8 @@ static void console_thread(void)
+@@ -223,6 +227,11 @@ static void print_battery(void)
+ 	}
+ }
+ 
++static void print_diag(void)
++{
++	sensor_diag();
++}
++
+ static void print_info(void)
+ {
+ 	print_board();
+@@ -537,6 +546,8 @@ static void console_thread(void)
+ 
+ 	const char command_info[] = "info";
+ 	const char command_uptime[] = "uptime";
++	const char command_diag[] = "diag";
++	const char command_selftest[] = "selftest";
+ 	const char command_reboot[] = "reboot";
+ 	const char command_shutdown[] = "shutdown";
+ 	const char command_battery[] = "battery";
+@@ -601,6 +612,14 @@ static void console_thread(void)
+ 		{
+ 			print_info();
+ 		}
++		else if (strcmp(argv[0], command_diag) == 0)
++		{
++			print_diag();
++		}
++		else if (strcmp(argv[0], command_selftest) == 0)
++		{
++			selftest_run();
++		}
+ 		else if (strcmp(argv[0], command_uptime) == 0)
+ 		{
+ 			uint64_t uptime = k_uptime_ticks();
+@@ -677,7 +696,8 @@ static void console_thread(void)
  		else if (strcmp(argv[0], command_dfu) == 0)
  		{
  #if ADAFRUIT_BOOTLOADER
@@ -21,7 +66,7 @@ index 3c2df18..4139c9d 100644
  #endif
  #if NRF5_BOOTLOADER
  			gpio_pin_configure(gpio_dev, 19, GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW);
-@@ -814,4 +817,4 @@ static void console_thread(void)
+@@ -814,4 +834,4 @@ static void console_thread(void)
  	}
  }
  
