@@ -1,0 +1,720 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+SlimeVR Tracker / Receiver Tool
+
+一块窗口里完成：
+  - 设备识别（Tracker 0x7692 / Receiver 0x7690），串口列表自动刷新
+  - UF2 刷写（自动进 DFU -> 等 NICENANO 盘 -> 写入 -> 等重启）
+  - 串口控制台 + 常用命令按钮（info / pkts / quat / pair / add / clear ...）
+  - 直接调编译脚本
+
+设计要点：
+  - 串口列表每秒轮询一次。插拔设备时列表立即更新，已选端口消失会自动清除，
+    不会像原来的 PowerShell 菜单那样一直沿用旧的 COM 号。
+"""
+
+import ctypes
+import os
+import queue
+import re
+import subprocess
+import sys
+import threading
+import time
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+try:
+    import serial
+    import serial.tools.list_ports
+except ImportError:  # pragma: no cover
+    serial = None
+
+APP_NAME = "SlimeVR Tracker/Receiver Tool"
+APP_VERSION = "1.0"
+
+VID_SLIMEVR = 0x1209
+PID_TRACKER = 0x7692
+PID_RECEIVER = 0x7690
+UF2_VOLUME_LABEL = "NICENANO"
+BAUD = 115200
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+TRACKER_COMMANDS = [
+    ("Info", "info"),
+    ("包计数", "pkts"),
+    ("四元数", "quat"),
+    ("Uptime", "uptime"),
+    ("自检", "selftest"),
+    ("硬件诊断", "diag"),
+    ("进入配对", "pair"),
+    ("重启", "reboot"),
+    ("进入 DFU", "dfu"),
+]
+
+RECEIVER_COMMANDS = [
+    ("Info", "info"),
+    ("已配对列表", "list"),
+    ("Uptime", "uptime"),
+    ("重启", "reboot"),
+    ("进入 DFU", "dfu"),
+    ("清空配对", "clear"),
+]
+
+
+# --------------------------------------------------------------------------
+# 路径
+# --------------------------------------------------------------------------
+def app_dir() -> str:
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def find_cc_root() -> str:
+    here = app_dir()
+    candidates = [here, os.path.dirname(here), os.path.dirname(os.path.dirname(here))]
+    for cand in candidates:
+        if os.path.isdir(os.path.join(cand, "SlimeVR-Tracker-nRF")):
+            return cand
+        if os.path.isdir(os.path.join(cand, "build")):
+            return cand
+    return os.path.dirname(here)
+
+
+# --------------------------------------------------------------------------
+# 卷 / 串口探测
+# --------------------------------------------------------------------------
+def find_uf2_volume():
+    """返回卷标为 NICENANO 的盘根路径（如 'D:\\'），没有则 None。"""
+    buf = ctypes.create_unicode_buffer(261)
+    for code in range(ord("A"), ord("Z") + 1):
+        root = "%s:\\" % chr(code)
+        if not os.path.exists(root):
+            continue
+        try:
+            ok = ctypes.windll.kernel32.GetVolumeInformationW(
+                root, buf, 261, None, None, None, None, 0
+            )
+        except OSError:
+            continue
+        if ok and buf.value.upper() == UF2_VOLUME_LABEL:
+            return root
+    return None
+
+
+def list_devices():
+    """返回 [(port, kind, description, serial_number)]，kind 为 tracker/receiver/other。"""
+    if serial is None:
+        return []
+    devices = []
+    for info in serial.tools.list_ports.comports():
+        vid, pid = info.vid, info.pid
+        if vid == VID_SLIMEVR and pid == PID_TRACKER:
+            kind = "tracker"
+        elif vid == VID_SLIMEVR and pid == PID_RECEIVER:
+            kind = "receiver"
+        else:
+            kind = "other"
+        devices.append(
+            (info.device, kind, info.description or "", info.serial_number or "")
+        )
+    devices.sort(key=lambda d: (d[1] != "tracker", d[1] != "receiver", d[0]))
+    return devices
+
+
+# --------------------------------------------------------------------------
+# 串口会话
+# --------------------------------------------------------------------------
+class SerialSession:
+    def __init__(self, port, on_data, on_close):
+        self.port = port
+        self.on_data = on_data
+        self.on_close = on_close
+        self._ser = None
+        self._stop = threading.Event()
+        self._thread = None
+
+    def open(self):
+        self._ser = serial.Serial(self.port, BAUD, timeout=0.15, write_timeout=1.0)
+        try:
+            self._ser.dtr = True
+        except Exception:
+            pass
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._reader, daemon=True)
+        self._thread.start()
+
+    def _reader(self):
+        while not self._stop.is_set():
+            try:
+                chunk = self._ser.read(4096) if self._ser else b""
+            except Exception as exc:  # 端口被拔掉
+                if not self._stop.is_set():
+                    self.on_close("串口读取中断: %s" % exc)
+                return
+            if chunk:
+                self.on_data(chunk.decode("utf-8", "replace"))
+            else:
+                time.sleep(0.02)
+
+    def write(self, text: str) -> bool:
+        if not self._ser:
+            return False
+        try:
+            self._ser.write(text.encode("utf-8", "replace"))
+            self._ser.flush()
+            return True
+        except Exception:
+            return False
+
+    def close(self):
+        self._stop.set()
+        if self._thread:
+            self._thread.join(timeout=1.0)
+        try:
+            if self._ser and self._ser.is_open:
+                self._ser.close()
+        except Exception:
+            pass
+        self._ser = None
+
+    @property
+    def is_open(self):
+        return self._ser is not None and self._ser.is_open
+
+
+# --------------------------------------------------------------------------
+# 主窗口
+# --------------------------------------------------------------------------
+class App(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title("%s  v%s" % (APP_NAME, APP_VERSION))
+        self.geometry("1180x760")
+        self.minsize(980, 640)
+
+        self.cc_root = find_cc_root()
+        self.build_dir = os.path.join(self.cc_root, "build")
+
+        self.session = None
+        self.connected_port = None
+        self.connected_kind = None
+
+        self._log_queue = queue.Queue()
+        self._ui_queue = queue.Queue()
+        self._last_port_sig = None
+        self._busy = False
+
+        self._build_ui()
+        self._refresh_firmware()
+        self._refresh_ports(force=True)
+        self.after(200, self._drain_queues)
+        self.after(1000, self._poll_ports)
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    # ---------------- UI ----------------
+    def _build_ui(self):
+        pad = dict(padx=8, pady=6)
+
+        # 顶部：设备选择
+        top = ttk.Frame(self)
+        top.pack(fill="x", **pad)
+
+        ttk.Label(top, text="设备类型:").pack(side="left")
+        self.kind_var = tk.StringVar(value="tracker")
+        ttk.Radiobutton(top, text="Tracker", value="tracker", variable=self.kind_var,
+                        command=self._refresh_ports).pack(side="left", padx=(4, 2))
+        ttk.Radiobutton(top, text="Receiver", value="receiver", variable=self.kind_var,
+                        command=self._refresh_ports).pack(side="left", padx=(0, 10))
+        ttk.Radiobutton(top, text="全部", value="all", variable=self.kind_var,
+                        command=self._refresh_ports).pack(side="left", padx=(0, 12))
+
+        ttk.Label(top, text="串口:").pack(side="left")
+        self.port_var = tk.StringVar()
+        self.port_combo = ttk.Combobox(top, textvariable=self.port_var, width=34,
+                                       state="readonly", values=[])
+        self.port_combo.pack(side="left", padx=(4, 6))
+        ttk.Button(top, text="刷新", width=6, command=lambda: self._refresh_ports(force=True)).pack(side="left")
+
+        self.connect_btn = ttk.Button(top, text="连接", width=8, command=self._toggle_connect)
+        self.connect_btn.pack(side="left", padx=8)
+
+        self.status_var = tk.StringVar(value="未连接")
+        ttk.Label(top, textvariable=self.status_var, foreground="#0a7").pack(side="left", padx=6)
+
+        self.count_var = tk.StringVar(value="")
+        ttk.Label(top, textvariable=self.count_var, foreground="#888").pack(side="left", padx=6)
+
+        # 中部：左侧动作 + 右侧命令
+        mid = ttk.Frame(self)
+        mid.pack(fill="x", **pad)
+
+        # 左：固件刷写
+        flash_box = ttk.LabelFrame(mid, text="固件刷写（UF2）")
+        flash_box.pack(side="left", fill="both", expand=True, padx=(0, 8))
+
+        row = ttk.Frame(flash_box)
+        row.pack(fill="x", padx=8, pady=(8, 2))
+        ttk.Label(row, text="固件:").pack(side="left")
+        self.fw_var = tk.StringVar()
+        self.fw_combo = ttk.Combobox(row, textvariable=self.fw_var, width=52, state="readonly")
+        self.fw_combo.pack(side="left", padx=(4, 6), fill="x", expand=True)
+        ttk.Button(row, text="浏览…", width=8, command=self._browse_fw).pack(side="left")
+        ttk.Button(row, text="重扫", width=6, command=self._refresh_firmware).pack(side="left", padx=4)
+
+        self.fw_info = tk.StringVar(value="")
+        ttk.Label(flash_box, textvariable=self.fw_info, foreground="#666").pack(anchor="w", padx=10)
+
+        row2 = ttk.Frame(flash_box)
+        row2.pack(fill="x", padx=8, pady=8)
+        ttk.Button(row2, text="刷入所选固件", command=self._flash_selected).pack(side="left")
+        ttk.Button(row2, text="只进入 DFU", command=self._enter_dfu_only).pack(side="left", padx=6)
+        ttk.Button(row2, text="打开 build 目录", command=self._open_build_dir).pack(side="left", padx=6)
+
+        row3 = ttk.Frame(flash_box)
+        row3.pack(fill="x", padx=8, pady=(0, 8))
+        ttk.Button(row3, text="编译正式固件", command=lambda: self._run_build("official")).pack(side="left")
+        ttk.Button(row3, text="编译排障固件", command=lambda: self._run_build("fake")).pack(side="left", padx=6)
+
+        # 右：命令
+        cmd_box = ttk.LabelFrame(mid, text="设备命令")
+        cmd_box.pack(side="left", fill="both", expand=False)
+        self.cmd_frame = ttk.Frame(cmd_box)
+        self.cmd_frame.pack(fill="both", expand=True, padx=8, pady=8)
+        self._render_commands()
+
+        # 底部：控制台
+        con_box = ttk.LabelFrame(self, text="串口控制台")
+        con_box.pack(fill="both", expand=True, **pad)
+
+        self.console = tk.Text(con_box, wrap="word", height=18, bg="#101418", fg="#d6dde6",
+                               insertbackground="#d6dde6", font=("Consolas", 9))
+        self.console.pack(fill="both", expand=True, padx=8, pady=(8, 4))
+        self.console.tag_configure("tx", foreground="#7fd1ff")
+        self.console.tag_configure("sys", foreground="#8fbf6f")
+        self.console.tag_configure("err", foreground="#ff8080")
+        self.console.configure(state="disabled")
+
+        bottom = ttk.Frame(con_box)
+        bottom.pack(fill="x", padx=8, pady=(0, 8))
+        self.input_var = tk.StringVar()
+        self.entry = ttk.Entry(bottom, textvariable=self.input_var)
+        self.entry.pack(side="left", fill="x", expand=True)
+        self.entry.bind("<Return>", lambda e: self._send_input())
+        self.entry.bind("<Up>", lambda e: self._history(-1))
+        self.entry.bind("<Down>", lambda e: self._history(1))
+        ttk.Button(bottom, text="发送", width=8, command=self._send_input).pack(side="left", padx=6)
+        ttk.Button(bottom, text="清屏", width=8, command=self._clear_console).pack(side="left")
+        ttk.Button(bottom, text="保存日志", width=10, command=self._save_log).pack(side="left", padx=6)
+
+        self._history_items = []
+        self._history_idx = 0
+
+        self._log("工作区: %s" % self.cc_root, "sys")
+
+    def _render_commands(self):
+        for child in self.cmd_frame.winfo_children():
+            child.destroy()
+        kind = self.kind_var.get()
+        items = TRACKER_COMMANDS if kind == "tracker" else RECEIVER_COMMANDS
+        for i, (label, cmd) in enumerate(items):
+            btn = ttk.Button(self.cmd_frame, text=label, width=16,
+                             command=lambda c=cmd: self._send_command(c))
+            btn.grid(row=i // 2, column=i % 2, padx=3, pady=3, sticky="ew")
+
+        if kind == "receiver":
+            r = (len(items) + 1) // 2
+            ttk.Label(self.cmd_frame, text="手动添加 tracker:").grid(
+                row=r, column=0, columnspan=2, sticky="w", pady=(8, 0))
+            self.add_addr_var = tk.StringVar()
+            ttk.Entry(self.cmd_frame, textvariable=self.add_addr_var, width=18).grid(
+                row=r + 1, column=0, sticky="ew", padx=3, pady=3)
+            ttk.Button(self.cmd_frame, text="Add tracker", width=16,
+                       command=self._add_tracker).grid(row=r + 1, column=1, padx=3, pady=3, sticky="ew")
+
+    # ---------------- 日志 ----------------
+    def _log(self, text, tag=None):
+        self.console.configure(state="normal")
+        self.console.insert("end", text if text.endswith("\n") else text + "\n", tag)
+        self.console.see("end")
+        self.console.configure(state="disabled")
+
+    def _log_raw(self, text):
+        if not text:
+            return
+        clean = ANSI_RE.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
+        self.console.configure(state="normal")
+        self.console.insert("end", clean)
+        self.console.see("end")
+        self.console.configure(state="disabled")
+
+    def _clear_console(self):
+        self.console.configure(state="normal")
+        self.console.delete("1.0", "end")
+        self.console.configure(state="disabled")
+
+    def _save_log(self):
+        path = filedialog.asksaveasfilename(defaultextension=".log",
+                                            filetypes=[("日志", "*.log"), ("所有文件", "*.*")])
+        if not path:
+            return
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(self.console.get("1.0", "end"))
+        self._log("已保存日志: %s" % path, "sys")
+
+    # ---------------- 端口轮询 ----------------
+    def _poll_ports(self):
+        try:
+            self._refresh_ports(force=False)
+        finally:
+            self.after(1000, self._poll_ports)
+
+    def _current_kind_filter(self):
+        kind = self.kind_var.get()
+        return kind
+
+    def _refresh_ports(self, force=False):
+        devices = list_devices()
+        kind = self._current_kind_filter()
+
+        n_tracker = sum(1 for d in devices if d[1] == "tracker")
+        n_receiver = sum(1 for d in devices if d[1] == "receiver")
+        self.count_var.set("已发现: Tracker %d / Receiver %d" % (n_tracker, n_receiver))
+
+        if kind == "all":
+            shown = [d for d in devices if d[1] in ("tracker", "receiver")]
+        else:
+            shown = [d for d in devices if d[1] == kind]
+
+        labels = []
+        for port, k, desc, sn in shown:
+            tag = "Tracker" if k == "tracker" else "Receiver"
+            labels.append("%s  [%s] %s" % (port, tag, sn or desc))
+
+        sig = tuple(labels)
+        if force or sig != self._last_port_sig:
+            prev_empty = not self._last_port_sig
+            self._last_port_sig = sig
+            self.port_combo["values"] = labels
+            # 已选端口消失 -> 清空，绝不沿用旧选择
+            if self.port_var.get() not in labels:
+                if not self.connected_port:
+                    self.port_var.set(labels[0] if labels else "")
+            if not labels:
+                self.port_var.set("")
+            # 类型选对但该类型没插设备时给出明确提示
+            if not labels and devices and not prev_empty:
+                other = "Receiver" if kind == "tracker" else "Tracker"
+                self._log("当前没有 %s 设备；已发现 %d 个 %s。可切换设备类型。"
+                          % ("Tracker" if kind == "tracker" else "Receiver",
+                             n_receiver if kind == "tracker" else n_tracker, other), "err")
+
+        # 已连接端口被拔掉 -> 断开
+        if self.connected_port:
+            present = {d[0] for d in devices}
+            if self.connected_port not in present:
+                self._log("检测到 %s 已拔出，自动断开。" % self.connected_port, "err")
+                self._disconnect()
+
+        if kind == "tracker" and self.connected_kind == "receiver":
+            self._disconnect()
+        if kind == "receiver" and self.connected_kind == "tracker":
+            self._disconnect()
+
+    def _selected_port(self):
+        label = self.port_var.get()
+        if not label:
+            return None
+        return label.split()[0]
+
+    # ---------------- 连接 ----------------
+    def _toggle_connect(self):
+        if self.session and self.session.is_open:
+            self._disconnect()
+        else:
+            self._connect()
+
+    def _connect(self):
+        port = self._selected_port()
+        if not port:
+            messagebox.showwarning(APP_NAME, "没有可用串口。请插上设备并确认类型选择正确。")
+            return
+        kind = self.kind_var.get()
+        if kind == "all":
+            for dev in list_devices():
+                if dev[0] == port:
+                    kind = dev[1]
+                    break
+        try:
+            self.session = SerialSession(port, self._on_serial_data,
+                                         lambda msg: self._ui_queue.put(("close", msg)))
+            self.session.open()
+        except Exception as exc:
+            self.session = None
+            messagebox.showerror(APP_NAME, "打开 %s 失败：\n%s\n\n（若被别的程序占用，先关闭该程序）"
+                                 % (port, exc))
+            return
+        self.connected_port = port
+        self.connected_kind = kind
+        self.connect_btn.configure(text="断开")
+        self.status_var.set("已连接 %s（%s）" % (port, "Tracker" if kind == "tracker" else "Receiver"))
+        self._log("已连接 %s" % port, "sys")
+        self._send_command("info")
+
+    def _disconnect(self):
+        if self.session:
+            self.session.close()
+        self.session = None
+        self.connected_port = None
+        self.connected_kind = None
+        self.connect_btn.configure(text="连接")
+        self.status_var.set("未连接")
+
+    def _on_serial_data(self, text):
+        self._ui_queue.put(("data", text))
+
+    def _drain_queues(self):
+        try:
+            while True:
+                kind, payload = self._ui_queue.get_nowait()
+                if kind == "data":
+                    self._log_raw(payload)
+                elif kind == "close":
+                    self._log(payload, "err")
+                    self._disconnect()
+                elif kind == "log":
+                    if payload[0] == "__refresh_fw__":
+                        self._refresh_firmware()
+                    else:
+                        self._log(payload[0], payload[1] if len(payload) > 1 else None)
+        except queue.Empty:
+            pass
+        self.after(150, self._drain_queues)
+
+    # ---------------- 发送 ----------------
+    def _send_command(self, cmd):
+        if not (self.session and self.session.is_open):
+            self._log("未连接，命令未发送: %s" % cmd, "err")
+            return
+        self.session.write("\r\n%s\r\n" % cmd)
+        self._log("-> %s" % cmd, "tx")
+
+    def _send_input(self):
+        text = self.input_var.get().strip()
+        if not text:
+            return
+        self.input_var.set("")
+        self._history_items.append(text)
+        self._history_idx = len(self._history_items)
+        self._send_command(text)
+
+    def _history(self, delta):
+        if not self._history_items:
+            return "break"
+        self._history_idx = max(0, min(len(self._history_items), self._history_idx + delta))
+        if self._history_idx < len(self._history_items):
+            self.input_var.set(self._history_items[self._history_idx])
+        else:
+            self.input_var.set("")
+        return "break"
+
+    def _add_tracker(self):
+        addr = getattr(self, "add_addr_var", tk.StringVar()).get().strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{12}", addr):
+            messagebox.showwarning(APP_NAME, "地址必须是 12 位小写十六进制，例如 1058a95b4606")
+            return
+        self._send_command("add %s" % addr)
+
+    # ---------------- 固件 ----------------
+    def _refresh_firmware(self):
+        items = []
+        if os.path.isdir(self.build_dir):
+            for name in sorted(os.listdir(self.build_dir)):
+                if not name.lower().endswith(".uf2"):
+                    continue
+                full = os.path.join(self.build_dir, name)
+                if not os.path.isfile(full):
+                    continue
+                prio = 0 if name == "fake.uf2" else (1 if name == "latest.uf2" else 2)
+                items.append((prio, name, full))
+            items.sort(key=lambda x: (x[0], x[1]))
+        labels = [it[1] for it in items]
+        self._fw_paths = {it[1]: it[2] for it in items}
+        self.fw_combo["values"] = labels
+        if labels and self.fw_var.get() not in labels:
+            self.fw_var.set(labels[0])
+        self._update_fw_info()
+
+    def _browse_fw(self):
+        path = filedialog.askopenfilename(title="选择 UF2 固件",
+                                          filetypes=[("UF2 固件", "*.uf2"), ("所有文件", "*.*")])
+        if not path:
+            return
+        name = os.path.basename(path)
+        self._fw_paths[name] = path
+        values = list(self.fw_combo["values"])
+        if name not in values:
+            values.append(name)
+            self.fw_combo["values"] = values
+        self.fw_var.set(name)
+        self._update_fw_info()
+
+    def _update_fw_info(self):
+        path = getattr(self, "_fw_paths", {}).get(self.fw_var.get())
+        if not path or not os.path.isfile(path):
+            self.fw_info.set("未找到固件，请先编译或浏览选择")
+            return
+        st = os.stat(path)
+        self.fw_info.set("%s  |  %.0f KB  |  %s" % (
+            path, st.st_size / 1024.0,
+            time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime))))
+
+    def _open_build_dir(self):
+        if os.path.isdir(self.build_dir):
+            os.startfile(self.build_dir)
+        else:
+            messagebox.showinfo(APP_NAME, "build 目录还不存在，先编译一次。")
+
+    def _flash_selected(self):
+        path = getattr(self, "_fw_paths", {}).get(self.fw_var.get())
+        if not path or not os.path.isfile(path):
+            messagebox.showwarning(APP_NAME, "没有可刷的固件。")
+            return
+        threading.Thread(target=self._flash_worker, args=(path,), daemon=True).start()
+
+    def _enter_dfu_only(self):
+        port = self.connected_port or self._selected_port()
+        if not port:
+            messagebox.showwarning(APP_NAME, "没有可用串口。")
+            return
+        threading.Thread(target=self._dfu_worker, args=(port, False), daemon=True).start()
+
+    def _log_threadsafe(self, text, tag=None):
+        self._ui_queue.put(("log", (text, tag)))
+
+    def _dfu_worker(self, port, then_flash, uf2=None):
+        self._busy = True
+        try:
+            vol = find_uf2_volume()
+            if vol:
+                self._log_threadsafe("设备已处于 UF2 引导: %s" % vol, "sys")
+            else:
+                self._log_threadsafe("向 %s 发送 dfu …" % port, "sys")
+                try:
+                    ser = serial.Serial(port, BAUD, timeout=0.2, write_timeout=1.0)
+                    ser.dtr = True
+                    time.sleep(0.4)
+                    ser.write(b"\r\ndfu\r\n")
+                    ser.flush()
+                    time.sleep(0.3)
+                    ser.close()
+                except Exception as exc:
+                    self._log_threadsafe("串口 %s 无法发送 dfu: %s" % (port, exc), "err")
+                    self._log_threadsafe("可手动双击复位键进入 UF2 引导。", "err")
+
+                self._log_threadsafe("等待 NICENANO 盘出现（最多 40 秒）…", "sys")
+                deadline = time.time() + 40
+                while time.time() < deadline and not vol:
+                    vol = find_uf2_volume()
+                    if not vol:
+                        time.sleep(0.3)
+
+            if not vol:
+                self._log_threadsafe("没等到 NICENANO 盘，操作中止。", "err")
+                return
+            self._log_threadsafe("UF2 引导就绪: %s" % vol, "sys")
+
+            if then_flash and uf2:
+                self._log_threadsafe("写入 %s …" % os.path.basename(uf2), "sys")
+                dest = os.path.join(vol, "zephyr.uf2")
+                try:
+                    with open(uf2, "rb") as src, open(dest, "wb") as dst:
+                        dst.write(src.read())
+                except Exception as exc:
+                    self._log_threadsafe("写入失败: %s（设备重启属正常，可重试一次）" % exc, "err")
+                    return
+                self._log_threadsafe("已写入，等待设备重启…", "sys")
+                deadline = time.time() + 40
+                while time.time() < deadline:
+                    if not find_uf2_volume():
+                        self._log_threadsafe("刷写完成 ✅", "sys")
+                        return
+                    time.sleep(0.3)
+                self._log_threadsafe("写入完成，但盘符仍在（可能需手动重新插拔）。", "err")
+        finally:
+            self._busy = False
+
+    def _flash_worker(self, uf2):
+        port = self.connected_port or self._selected_port()
+        if not port:
+            vol = find_uf2_volume()
+            if not vol:
+                self._log_threadsafe("没有串口也没有 UF2 盘，无法刷写。", "err")
+                self._busy = False
+                return
+            self._flash_via_volume(uf2, vol)
+            return
+        self._dfu_worker(port, True, uf2)
+
+    def _flash_via_volume(self, uf2, vol):
+        self._log_threadsafe("直接写入 %s …" % vol, "sys")
+        try:
+            with open(uf2, "rb") as src, open(os.path.join(vol, "zephyr.uf2"), "wb") as dst:
+                dst.write(src.read())
+            self._log_threadsafe("已写入，等待设备重启…", "sys")
+        except Exception as exc:
+            self._log_threadsafe("写入失败: %s" % exc, "err")
+
+    # ---------------- 编译 ----------------
+    def _run_build(self, which):
+        script = os.path.join(self.cc_root, "scripts",
+                              "build-fake.ps1" if which == "fake" else "build-official.ps1")
+        if not os.path.isfile(script):
+            messagebox.showerror(APP_NAME, "找不到编译脚本: %s" % script)
+            return
+        if self._busy:
+            return
+        self._busy = True
+        name = "排障固件" if which == "fake" else "正式固件"
+        self._log("开始编译%s …（耗时数分钟）" % name, "sys")
+
+        def worker():
+            try:
+                proc = subprocess.Popen(
+                    ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script],
+                    cwd=self.cc_root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                )
+                for raw in proc.stdout:
+                    line = raw.decode("utf-8", "replace").rstrip()
+                    if line:
+                        self._log_threadsafe(line)
+                proc.wait()
+                self._log_threadsafe("编译%s结束，退出码 %d" % (name, proc.returncode),
+                                     "sys" if proc.returncode == 0 else "err")
+                self._ui_queue.put(("log", ("__refresh_fw__", None)))
+            finally:
+                self._busy = False
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    # ---------------- 关闭 ----------------
+    def _on_close(self):
+        self._disconnect()
+        self.destroy()
+
+
+def main():
+    if serial is None:
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showerror(APP_NAME, "缺少 pyserial，请先运行：\n\npip install pyserial")
+        return
+    App().mainloop()
+
+
+if __name__ == "__main__":
+    main()

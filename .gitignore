@@ -23,3 +23,7 @@
 **/__pycache__/
 *.log
 *.bak
+# ---- tool/ 打包中间产物（exe 本身提交在 scripts/ 下）----
+/tool/build_pyi/
+/tool/dist/
+/tool/__pycache__/
