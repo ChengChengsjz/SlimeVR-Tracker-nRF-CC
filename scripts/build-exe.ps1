@@ -1,4 +1,4 @@
-# 把 slimevr_tool.py 打包成单文件 exe（输出到 scripts\SlimeVRTool.exe）
+﻿# 把 slimevr_tool.py 打包成单文件 exe（输出到 scripts\SlimeVRTool.exe）
 # 用法：powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-exe.ps1
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -22,7 +22,7 @@ $work = Join-Path $root 'build\pyi'
 
 Push-Location $PSScriptRoot
 try {
-    & $py -m PyInstaller --noconfirm --clean --onefile --windowed `
+    & $py -m PyInstaller --noconfirm --clean --onefile --console `
         --name SlimeVRTool `
         --distpath $work `
         --workpath $work `

@@ -731,7 +731,132 @@ class App(tk.Tk):
         self.destroy()
 
 
+
+# --------------------------------------------------------------------------
+# 命令行模式（GUI 之外的第二种入口）
+# --------------------------------------------------------------------------
+CLI_HELP = """SlimeVRTool 命令行
+
+用法:
+  SlimeVRTool.exe                              启动图形界面
+  SlimeVRTool.exe --list                       列出串口设备
+  SlimeVRTool.exe --port COM30 info            发送命令并打印输出
+  SlimeVRTool.exe --port COM30 pintest --seconds 8
+  SlimeVRTool.exe --port COM30 "info;pintest"  多条命令用 ; 分隔
+
+参数:
+  --list           列出串口（带 tracker / receiver 分类）
+  --port <COMx>    目标串口
+  --seconds <n>    每条命令发送后等待输出的秒数（默认 5）
+  --raw            原样输出，不去掉 ANSI 颜色码
+
+常用命令: info / uptime / diag / pintest / pkts / quat / selftest / pair / reboot / dfu
+"""
+
+
+def _hide_console():
+    """GUI 模式隐藏自带的控制台窗口（exe 以 --console 打包，便于命令行输出）。"""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+
+        hwnd = ctypes.windll.kernel32.GetConsoleWindow()
+        if hwnd:
+            ctypes.windll.user32.ShowWindow(hwnd, 0)
+    except Exception:
+        pass
+
+
+def cli_main(argv) -> int:
+    if serial is None:
+        print("缺少 pyserial，请先 pip install pyserial", file=sys.stderr)
+        return 2
+
+    if "--list" in argv:
+        devs = list_devices()
+        if not devs:
+            print("未找到串口设备")
+            return 0
+        for port, kind, desc, sn in devs:
+            print("%-8s %-9s %s %s" % (port, kind, desc, sn))
+        return 0
+
+    if "--port" not in argv:
+        print(CLI_HELP)
+        return 0
+
+    i = argv.index("--port")
+    if i + 1 >= len(argv):
+        print("--port 后需要串口号，例如 --port COM30", file=sys.stderr)
+        return 2
+    port = argv[i + 1]
+    rest = argv[:i] + argv[i + 2:]
+
+    seconds = 5.0
+    if "--seconds" in rest:
+        j = rest.index("--seconds")
+        if j + 1 < len(rest):
+            try:
+                seconds = float(rest[j + 1])
+            except ValueError:
+                pass
+            rest = rest[:j] + rest[j + 2:]
+
+    raw = "--raw" in rest
+    rest = [a for a in rest if not a.startswith("--")]
+    if not rest:
+        print("缺少要发送的命令", file=sys.stderr)
+        return 2
+
+    cmds = [c.strip() for c in re.split(r"[;\n]+", " ".join(rest)) if c.strip()]
+
+    try:
+        ser = serial.Serial(port, BAUD, timeout=0.15, write_timeout=1.0)
+        try:
+            ser.dtr = True
+        except Exception:
+            pass
+    except Exception as exc:
+        print("打开 %s 失败: %s" % (port, exc), file=sys.stderr)
+        return 1
+
+    def emit(text):
+        if not raw:
+            text = ANSI_RE.sub("", text)
+        sys.stdout.write(text)
+        sys.stdout.flush()
+
+    try:
+        time.sleep(0.6)
+        pending = ser.read(65536)
+        if pending:
+            emit(pending.decode("utf-8", "replace"))
+        for cmd in cmds:
+            ser.write(("\r\n%s\r\n" % cmd).encode("utf-8", "replace"))
+            ser.flush()
+            deadline = time.time() + seconds
+            while time.time() < deadline:
+                chunk = ser.read(4096)
+                if chunk:
+                    emit(chunk.decode("utf-8", "replace"))
+                else:
+                    time.sleep(0.02)
+            sys.stdout.write("\n")
+            sys.stdout.flush()
+    finally:
+        try:
+            ser.close()
+        except Exception:
+            pass
+    return 0
+
+
 def main():
+    argv = sys.argv[1:]
+    if argv:
+        raise SystemExit(cli_main(argv))
+    _hide_console()
     if serial is None:
         root = tk.Tk()
         root.withdraw()

@@ -104,16 +104,9 @@
                                        }
                   },
                   {
-                      "label":  "SlimeVR: 刷入 Tracker (UF2)",
+                      "label":  "SlimeVR: 打开刷写工具",
                       "type":  "shell",
-                      "command":  "powershell",
-                      "args":  [
-                                   "-NoProfile",
-                                   "-ExecutionPolicy",
-                                   "Bypass",
-                                   "-File",
-                                   "${workspaceFolder}/scripts/flash-tracker-uf2.ps1"
-                               ],
+                      "command":  "${workspaceFolder}/scripts/SlimeVRTool.exe",
                       "options":  {
                                       "cwd":  "${workspaceFolder}"
                                   },
@@ -127,35 +120,11 @@
                                        }
                   },
                   {
-                      "label":  "SlimeVR: 打开串口监视",
+                      "label":  "SlimeVR: 列出串口设备",
                       "type":  "shell",
-                      "command":  "powershell",
+                      "command":  "${workspaceFolder}/scripts/SlimeVRTool.exe",
                       "args":  [
-                                   "-NoProfile",
-                                   "-ExecutionPolicy",
-                                   "Bypass",
-                                   "-File",
-                                   "${workspaceFolder}/scripts/serial-monitor.ps1"
-                               ],
-                      "options":  {
-                                      "cwd":  "${workspaceFolder}"
-                                  },
-                      "problemMatcher":  [
-
-                                         ],
-                      "presentation":  {
-                                           "reveal":  "always",
-                                           "panel":  "dedicated",
-                                           "clear":  true
-                                       }
-                  },
-                  {
-                      "label":  "SlimeVR: 快速刷写菜单",
-                      "type":  "shell",
-                      "command":  "cmd",
-                      "args":  [
-                                   "/c",
-                                   "scripts\\flash-menu.cmd"
+                                   "--list"
                                ],
                       "options":  {
                                       "cwd":  "${workspaceFolder}"

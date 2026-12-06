@@ -1,4 +1,4 @@
-# SlimeVR-Tracker-nRF-CC
+﻿# SlimeVR-Tracker-nRF-CC
 
 ChengCheng 的 SlimeVR nRF52840 Tracker 固件工作区：**官方固件 + 补丁**，面向 DIY ProMicro + LSM6DSV + QMC6309 堆叠模块。
 
@@ -43,7 +43,7 @@ SlimeVR-Tracker-nRF-CC/
 powershell -File scripts\build-official.ps1            # 增量编译
 powershell -File scripts\build-official.ps1 -Pristine  # 全量重编
 powershell -File scripts\update-official.ps1           # 拉官方最新 + 打补丁 + 编译
-powershell -File scripts\flash-tracker-uf2.ps1         # 刷入 NICENANO 盘
+powershell -File scripts\SlimeVRTool.exe         # 刷入 NICENANO 盘
 ```
 
 ## 补丁集（patches/tracker）
@@ -77,7 +77,7 @@ powershell -File scripts\flash-tracker-uf2.ps1         # 刷入 NICENANO 盘
 MIT，见 `SlimeVR-Tracker-nRF/LICENSE-MIT`。
 ## 快速刷写（交互式菜单）
 
-编译完成后，双击 scripts\flash-menu.cmd（或 !Firmware\tools\flash-menu.cmd）：
+编译完成后，双击 scripts\SlimeVRTool.exe（或 !Firmware\tools\SlimeVRTool.exe）：
 
 `
 1) 刷入最新编译固件（自动进 UF2 并写入）
@@ -102,4 +102,4 @@ build/
 └─ .work/                              west 构建树（不要手动清理，除非要全量重编）
 `
 
-scripts\flash-menu.cmd 默认就刷 build\latest.uf2。
+scripts\SlimeVRTool.exe 默认就刷 build\latest.uf2。

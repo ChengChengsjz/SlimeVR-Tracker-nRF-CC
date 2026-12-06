@@ -199,7 +199,7 @@
                                                  "-ExecutionPolicy",
                                                  "Bypass",
                                                  "-File",
-                                                 "flash-tracker-uf2.ps1"
+                                                 "SlimeVRTool.exe"
                                              ],
                                     "options":  {
                                                     "cwd":  "${workspaceFolder:Scripts}"
@@ -222,7 +222,7 @@
                                                  "-ExecutionPolicy",
                                                  "Bypass",
                                                  "-File",
-                                                 "serial-monitor.ps1"
+                                                 "SlimeVRTool.exe（串口控制台）"
                                              ],
                                     "options":  {
                                                     "cwd":  "${workspaceFolder:Scripts}"
@@ -242,7 +242,7 @@
                                     "command":  "cmd",
                                     "args":  [
                                                  "/c",
-                                                 "flash-menu.cmd"
+                                                 "SlimeVRTool.exe"
                                              ],
                                     "options":  {
                                                     "cwd":  "${workspaceFolder:Scripts}"

@@ -2,8 +2,8 @@
 
 源码: `scripts\slimevr_tool.py`；打包脚本: `scripts\build-exe.ps1`。
 
-一个窗口里搞定 Tracker 与 Receiver 的刷写、连接和调试命令，替代原来的
-`flash-menu.ps1` / `serial-monitor.ps1` 交互式菜单。
+一个窗口里搞定 Tracker 与 Receiver 的刷写、连接和调试命令。
+所有设备相关操作都集中在这个 exe 里，不再使用独立的 PowerShell 菜单/串口脚本。
 
 ## 直接用
 
@@ -13,8 +13,7 @@
 scripts\SlimeVRTool.exe
 ```
 
-`scripts\flash-menu.cmd` 也已改成优先启动这个 exe；找不到 exe 时才回退到旧的
-PowerShell 菜单。
+除此之外没有其它设备操作脚本；需要自动化时用命令行模式（见下）。
 
 ## 功能
 
@@ -55,6 +54,29 @@ PowerShell 菜单。
 > 用于在 IMU 焊上去之前判断 nRF52840 的引脚本体是否完好。
 > **注意**：测试会把引脚当普通 GPIO 用，跑完要点一次「重启」恢复 SPI。
 > 结果在 IMU 未焊接时最准确；已焊时芯片的 ESD 二极管会负载焊盘，需要结合芯片在不在解释。
+
+
+## 命令行模式
+
+同一个 exe 也支持无界面调用，适合自动化/脚本化验证：
+
+```powershell
+SlimeVRTool.exe --list                     # 列出串口（带 tracker / receiver 分类）
+SlimeVRTool.exe --port COM30 info          # 发一条命令并打印输出
+SlimeVRTool.exe --port COM30 pintest --seconds 8
+SlimeVRTool.exe --port COM30 "info;pkts"   # 多条命令用 ; 分隔
+```
+
+| 参数 | 说明 |
+|---|---|
+| `--list` | 列出串口，格式 `端口 类型 描述 序列号` |
+| `--port <COMx>` | 目标串口 |
+| `--seconds <n>` | 每条命令发送后收集输出的秒数（默认 5） |
+| `--raw` | 保留 ANSI 颜色码 |
+
+不带参数时启动图形界面。exe 以**控制台模式**打包，GUI 启动时会自动隐藏
+自带控制台窗口，所以图形界面看不出区别，而命令行模式的 stdout 正常可用
+（可直接重定向到文件）。
 
 ## 从源码构建 exe
 
