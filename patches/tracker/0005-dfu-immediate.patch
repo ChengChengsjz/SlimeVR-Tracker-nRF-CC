@@ -1,5 +1,5 @@
 diff --git a/src/console.c b/src/console.c
-index 3c2df18..d4998a2 100644
+index 3c2df18..80e46aa 100644
 --- a/src/console.c
 +++ b/src/console.c
 @@ -7,6 +7,9 @@
@@ -34,7 +34,7 @@ index 3c2df18..d4998a2 100644
  static void print_info(void)
  {
  	print_board();
-@@ -537,6 +548,15 @@ static void console_thread(void)
+@@ -537,6 +548,17 @@ static void console_thread(void)
  
  	const char command_info[] = "info";
  	const char command_uptime[] = "uptime";
@@ -47,10 +47,12 @@ index 3c2df18..d4998a2 100644
 +	const char command_quat[] = "quat";
 +	const char command_pkts[] = "pkts";
 +	const char command_dump[] = "dump";
++	const char command_hubprobe[] = "hubprobe";
++	const char command_dummy[] = "dummy";
  	const char command_reboot[] = "reboot";
  	const char command_shutdown[] = "shutdown";
  	const char command_battery[] = "battery";
-@@ -601,6 +621,47 @@ static void console_thread(void)
+@@ -601,6 +623,99 @@ static void console_thread(void)
  		{
  			print_info();
  		}
@@ -65,6 +67,58 @@ index 3c2df18..d4998a2 100644
 +		else if (strcmp(argv[0], command_pintest) == 0)
 +		{
 +			pintest_run();
++		}
++		else if (strcmp(argv[0], command_dummy) == 0)
++		{
++			/* 有些模组的 SPI 读需要先收 N 个 dummy 字节才对齐真实数据。
++			 * 这里运行时切换 dummy_reads 并立刻读 WHO_AM_I(0x0F) 验证。 */
++			int n = (argc > 1) ? atoi(argv[1]) : 1;
++			sensor_interface_spi_configure(SENSOR_INTERFACE_DEV_IMU, 10000000, (uint32_t) n);
++			k_msleep(5);
++			uint8_t v = 0;
++			int e = ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, 0x0F, &v);
++			uint8_t v2 = 0;
++			int e2 = ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, 0x0E, &v2);
++			printk("dummy=%d  WHO_AM_I(0x0F)=%02X (err %d)  reg0x0E=%02X (err %d)\n",
++			       n, v, e, v2, e2);
++		}
++		else if (strcmp(argv[0], command_hubprobe) == 0)
++		{
++			/* 传感器 hub 配置矩阵探测：不同批次/变体对 MASTER_CONFIG / IF_CFG
++			 * 的位定义可能不同，逐组尝试并读 QMC6309(0x7C) reg0x00，期望 0x90。 */
++			static const uint8_t ifcfg[] = {0x18, 0x38, 0x58, 0x78};
++			static const uint8_t mcfg[] = {0x10, 0x14, 0x44, 0x4C};
++			const uint8_t mag_addrs[] = {0x7C, 0x3C, 0x0C};
++
++			printk("hubprobe: readback MASTER(0x14)/IF(0x03) then QMC id\n");
++			k_msleep(60);
++
++			for (int a = 0; a < 4; a++) {
++				for (int b = 0; b < 4; b++) {
++					int e;
++					uint8_t rb14 = 0, rb03 = 0;
++
++					e = ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, 0x14, 0x00);
++					e |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, 0x14, mcfg[b]);
++					e |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, 0x03, ifcfg[a]);
++					k_msleep(15);
++
++					ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, 0x14, &rb14);
++					ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, 0x03, &rb03);
++
++					uint8_t v0 = 0xFF, v1 = 0xFF, v2 = 0xFF;
++					uint8_t sub = 0x00;
++					int e0 = lsm_ext_write_read(mag_addrs[0], &sub, 1, &v0, 1);
++					int e1 = lsm_ext_write_read(mag_addrs[1], &sub, 1, &v1, 1);
++					int e2 = lsm_ext_write_read(mag_addrs[2], &sub, 1, &v2, 1);
++
++					printk("if=%02X mc=%02X rd=%02X,%02X werr=%d 7C:%d/%02X 3C:%d/%02X 0C:%d/%02X\n",
++					       ifcfg[a], mcfg[b], rb14, rb03, e,
++					       e0, v0, e1, v1, e2, v2);
++					k_msleep(25);
++				}
++			}
++			printk("hubprobe done\n");
 +		}
 +		else if (strcmp(argv[0], command_dump) == 0)
 +		{
@@ -98,7 +152,7 @@ index 3c2df18..d4998a2 100644
  		else if (strcmp(argv[0], command_uptime) == 0)
  		{
  			uint64_t uptime = k_uptime_ticks();
-@@ -677,7 +738,8 @@ static void console_thread(void)
+@@ -677,7 +792,8 @@ static void console_thread(void)
  		else if (strcmp(argv[0], command_dfu) == 0)
  		{
  #if ADAFRUIT_BOOTLOADER
@@ -108,7 +162,7 @@ index 3c2df18..d4998a2 100644
  #endif
  #if NRF5_BOOTLOADER
  			gpio_pin_configure(gpio_dev, 19, GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW);
-@@ -814,4 +876,4 @@ static void console_thread(void)
+@@ -814,4 +930,4 @@ static void console_thread(void)
  	}
  }
  
