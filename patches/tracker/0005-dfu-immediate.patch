@@ -1,17 +1,18 @@
 diff --git a/src/console.c b/src/console.c
-index 3c2df18..f7294b6 100644
+index 3c2df18..d4998a2 100644
 --- a/src/console.c
 +++ b/src/console.c
-@@ -7,6 +7,8 @@
+@@ -7,6 +7,9 @@
  #include "build_defines.h"
  #include "parse_args.h"
  #include "connection/pairing.h"
 +#include "selftest/selftest.h"
 +#include "selftest/pintest.h"
++#include "sensor/interface.h"
  
  #if CONFIG_USB_DEVICE_STACK
  #define USB DT_NODELABEL(usbd)
-@@ -23,6 +25,9 @@
+@@ -23,6 +26,9 @@
  #endif
  #include <zephyr/drivers/gpio.h>
  #include <zephyr/sys/base64.h>
@@ -21,7 +22,7 @@ index 3c2df18..f7294b6 100644
  
  #include <ctype.h>
  
-@@ -223,6 +228,11 @@ static void print_battery(void)
+@@ -223,6 +229,11 @@ static void print_battery(void)
  	}
  }
  
@@ -33,7 +34,7 @@ index 3c2df18..f7294b6 100644
  static void print_info(void)
  {
  	print_board();
-@@ -537,6 +547,14 @@ static void console_thread(void)
+@@ -537,6 +548,15 @@ static void console_thread(void)
  
  	const char command_info[] = "info";
  	const char command_uptime[] = "uptime";
@@ -45,10 +46,11 @@ index 3c2df18..f7294b6 100644
 +extern uint8_t connection_get_server_protocol(void);
 +	const char command_quat[] = "quat";
 +	const char command_pkts[] = "pkts";
++	const char command_dump[] = "dump";
  	const char command_reboot[] = "reboot";
  	const char command_shutdown[] = "shutdown";
  	const char command_battery[] = "battery";
-@@ -601,6 +619,31 @@ static void console_thread(void)
+@@ -601,6 +621,47 @@ static void console_thread(void)
  		{
  			print_info();
  		}
@@ -63,6 +65,22 @@ index 3c2df18..f7294b6 100644
 +		else if (strcmp(argv[0], command_pintest) == 0)
 +		{
 +			pintest_run();
++		}
++		else if (strcmp(argv[0], command_dump) == 0)
++		{
++			/* 寄存器指纹：用于区分 LSM6DSV / LSM6DSV16X 等变体 */
++			/* 分块 + 间隔，否则传感器告警刷屏会把控制台缓冲区冲掉 */
++			printk("IMU regs 0x00-0x3F (suffix ? = read error):\n");
++			k_msleep(50);
++			for (int base = 0; base <= 0x38; base += 8) {
++				for (int r = base; r < base + 8; r++) {
++					uint8_t v = 0;
++					int e = ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, (uint8_t) r, &v);
++					printk("%02X:%02X%s ", r, v, e ? "?" : "");
++				}
++				printk("\n");
++				k_msleep(30);
++			}
 +		}
 +		else if (strcmp(argv[0], command_pkts) == 0)
 +		{
@@ -80,7 +98,7 @@ index 3c2df18..f7294b6 100644
  		else if (strcmp(argv[0], command_uptime) == 0)
  		{
  			uint64_t uptime = k_uptime_ticks();
-@@ -677,7 +720,8 @@ static void console_thread(void)
+@@ -677,7 +738,8 @@ static void console_thread(void)
  		else if (strcmp(argv[0], command_dfu) == 0)
  		{
  #if ADAFRUIT_BOOTLOADER
@@ -90,7 +108,7 @@ index 3c2df18..f7294b6 100644
  #endif
  #if NRF5_BOOTLOADER
  			gpio_pin_configure(gpio_dev, 19, GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW);
-@@ -814,4 +858,4 @@ static void console_thread(void)
+@@ -814,4 +876,4 @@ static void console_thread(void)
  	}
  }
  
