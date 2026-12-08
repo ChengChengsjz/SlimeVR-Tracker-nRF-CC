@@ -1,5 +1,5 @@
 diff --git a/src/console.c b/src/console.c
-index 3c2df18..0cdd672 100644
+index 3c2df18..ea377bc 100644
 --- a/src/console.c
 +++ b/src/console.c
 @@ -7,6 +7,9 @@
@@ -34,7 +34,7 @@ index 3c2df18..0cdd672 100644
  static void print_info(void)
  {
  	print_board();
-@@ -537,6 +548,19 @@ static void console_thread(void)
+@@ -537,6 +548,20 @@ static void console_thread(void)
  
  	const char command_info[] = "info";
  	const char command_uptime[] = "uptime";
@@ -51,10 +51,11 @@ index 3c2df18..0cdd672 100644
 +	const char command_dummy[] = "dummy";
 +	const char command_rdtest[] = "rdtest";
 +	const char command_pause[] = "pause";
++	const char command_rawtest[] = "rawtest";
  	const char command_reboot[] = "reboot";
  	const char command_shutdown[] = "shutdown";
  	const char command_battery[] = "battery";
-@@ -601,6 +625,136 @@ static void console_thread(void)
+@@ -601,6 +626,170 @@ static void console_thread(void)
  		{
  			print_info();
  		}
@@ -69,6 +70,40 @@ index 3c2df18..0cdd672 100644
 +		else if (strcmp(argv[0], command_pintest) == 0)
 +		{
 +			pintest_run();
++		}
++		else if (strcmp(argv[0], command_rawtest) == 0)
++		{
++			/* 对比多种读法：单字节 / 2 字节突发 / 3 字节突发，
++			 * 以及重新配置 SPI 之后再重复，判断是"对齐"还是"总线状态"问题。 */
++			uint8_t v, b2[2], b3[3];
++
++			v = 0; ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, 0x0F, &v);
++			printk("A single 0x0F = %02X\n", v);
++
++			b2[0] = b2[1] = 0;
++			ssi_burst_read(SENSOR_INTERFACE_DEV_IMU, 0x0F, b2, 2);
++			printk("A burst2 0x0F = %02X %02X\n", b2[0], b2[1]);
++
++			b3[0] = b3[1] = b3[2] = 0;
++			ssi_burst_read(SENSOR_INTERFACE_DEV_IMU, 0x0F, b3, 3);
++			printk("A burst3 0x0F = %02X %02X %02X\n", b3[0], b3[1], b3[2]);
++
++			k_msleep(30);
++
++			/* 重新配置 SPI（与 scan 前相同参数）后再测一遍 */
++			sensor_interface_spi_configure(SENSOR_INTERFACE_DEV_IMU, 10000000, 0);
++			k_msleep(30);
++
++			v = 0; ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, 0x0F, &v);
++			printk("B single 0x0F = %02X\n", v);
++
++			b2[0] = b2[1] = 0;
++			ssi_burst_read(SENSOR_INTERFACE_DEV_IMU, 0x0F, b2, 2);
++			printk("B burst2 0x0F = %02X %02X\n", b2[0], b2[1]);
++
++			b3[0] = b3[1] = b3[2] = 0;
++			ssi_burst_read(SENSOR_INTERFACE_DEV_IMU, 0x0F, b3, 3);
++			printk("B burst3 0x0F = %02X %02X %02X\n", b3[0], b3[1], b3[2]);
 +		}
 +		else if (strcmp(argv[0], command_pause) == 0)
 +		{
@@ -191,7 +226,7 @@ index 3c2df18..0cdd672 100644
  		else if (strcmp(argv[0], command_uptime) == 0)
  		{
  			uint64_t uptime = k_uptime_ticks();
-@@ -677,7 +831,8 @@ static void console_thread(void)
+@@ -677,7 +866,8 @@ static void console_thread(void)
  		else if (strcmp(argv[0], command_dfu) == 0)
  		{
  #if ADAFRUIT_BOOTLOADER
@@ -201,7 +236,7 @@ index 3c2df18..0cdd672 100644
  #endif
  #if NRF5_BOOTLOADER
  			gpio_pin_configure(gpio_dev, 19, GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW);
-@@ -814,4 +969,4 @@ static void console_thread(void)
+@@ -814,4 +1004,4 @@ static void console_thread(void)
  	}
  }
  
