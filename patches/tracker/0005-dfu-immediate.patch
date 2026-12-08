@@ -1,5 +1,5 @@
 diff --git a/src/console.c b/src/console.c
-index 3c2df18..fa426f5 100644
+index 3c2df18..0cdd672 100644
 --- a/src/console.c
 +++ b/src/console.c
 @@ -7,6 +7,9 @@
@@ -34,7 +34,7 @@ index 3c2df18..fa426f5 100644
  static void print_info(void)
  {
  	print_board();
-@@ -537,6 +548,18 @@ static void console_thread(void)
+@@ -537,6 +548,19 @@ static void console_thread(void)
  
  	const char command_info[] = "info";
  	const char command_uptime[] = "uptime";
@@ -50,10 +50,11 @@ index 3c2df18..fa426f5 100644
 +	const char command_hubprobe[] = "hubprobe";
 +	const char command_dummy[] = "dummy";
 +	const char command_rdtest[] = "rdtest";
++	const char command_pause[] = "pause";
  	const char command_reboot[] = "reboot";
  	const char command_shutdown[] = "shutdown";
  	const char command_battery[] = "battery";
-@@ -601,6 +624,131 @@ static void console_thread(void)
+@@ -601,6 +625,136 @@ static void console_thread(void)
  		{
  			print_info();
  		}
@@ -68,6 +69,11 @@ index 3c2df18..fa426f5 100644
 +		else if (strcmp(argv[0], command_pintest) == 0)
 +		{
 +			pintest_run();
++		}
++		else if (strcmp(argv[0], command_pause) == 0)
++		{
++			sensor_loop_pause();
++			printk("sensor loop paused; use \"scan\" to restart\n");
 +		}
 +		else if (strcmp(argv[0], command_rdtest) == 0)
 +		{
@@ -185,7 +191,7 @@ index 3c2df18..fa426f5 100644
  		else if (strcmp(argv[0], command_uptime) == 0)
  		{
  			uint64_t uptime = k_uptime_ticks();
-@@ -677,7 +825,8 @@ static void console_thread(void)
+@@ -677,7 +831,8 @@ static void console_thread(void)
  		else if (strcmp(argv[0], command_dfu) == 0)
  		{
  #if ADAFRUIT_BOOTLOADER
@@ -195,7 +201,7 @@ index 3c2df18..fa426f5 100644
  #endif
  #if NRF5_BOOTLOADER
  			gpio_pin_configure(gpio_dev, 19, GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW);
-@@ -814,4 +963,4 @@ static void console_thread(void)
+@@ -814,4 +969,4 @@ static void console_thread(void)
  	}
  }
  

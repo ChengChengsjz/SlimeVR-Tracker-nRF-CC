@@ -1,5 +1,5 @@
 diff --git a/src/sensor/sensor.c b/src/sensor/sensor.c
-index 3a566e3..0e29801 100644
+index 3a566e3..b95d7ba 100644
 --- a/src/sensor/sensor.c
 +++ b/src/sensor/sensor.c
 @@ -28,9 +28,15 @@
@@ -105,7 +105,22 @@ index 3a566e3..0e29801 100644
  	sensor_imu_id = imu_id;
  	sensor_mag_id = mag_id;
  
-@@ -815,7 +854,25 @@ void sensor_loop(void)
+@@ -384,6 +423,14 @@ int sensor_scan(void)
+ 
+ static bool main_running = false;
+ 
++/* 诊断用：停掉传感器主循环，让控制台能独占 SPI 做寄存器探测。
++ * 不停接口/不断电，恢复用 sensor_request_scan(true)。 */
++void sensor_loop_pause(void)
++{
++	k_thread_abort(&sensor_thread_id);
++	LOG_INF("Sensor loop paused by console (probe mode)");
++}
++
+ int sensor_request_scan(bool force)
+ {
+ 	if (sensor_sensor_init && !force)
+@@ -815,7 +862,25 @@ void sensor_loop(void)
  		return;
  	main_running = true;
  	sys_interface_resume(); // make sure interfaces are enabled
@@ -131,7 +146,7 @@ index 3a566e3..0e29801 100644
  	// TODO: handle imu init error, maybe restart device?
  	// TODO: on failure to init, disable sensor interface
  	if (err)
-@@ -876,11 +933,14 @@ void sensor_loop(void)
+@@ -876,11 +941,14 @@ void sensor_loop(void)
  			// Read magnetometer, if in manual mode
  			float raw_m[3];
  			bool mag_read = false;
@@ -148,7 +163,7 @@ index 3a566e3..0e29801 100644
  #if DEBUG
  			if (valid_acquisition)
  				total_interface_time += k_uptime_ticks() - loop_begin;
-@@ -921,6 +981,11 @@ void sensor_loop(void)
+@@ -921,6 +989,11 @@ void sensor_loop(void)
  				float raw_a[3] = {0};
  				float raw_g[3] = {0};
  				sensor_data_attrs_t attrs = sensor_imu->data_process(i, raw_data, raw_a, raw_g, raw_m);
@@ -160,7 +175,7 @@ index 3a566e3..0e29801 100644
  				if (attrs & DATA_INVALID)
  					continue; // skip on error
  
-@@ -1147,6 +1212,11 @@ void sensor_loop(void)
+@@ -1147,6 +1220,11 @@ void sensor_loop(void)
  
  #if IMU_INT_EXISTS
  		sensor_data_time = 0; // reset data time
@@ -172,7 +187,7 @@ index 3a566e3..0e29801 100644
  		if (!main_wfi)
  		{
  			main_wfi = true; // TODO: this is terrible
-@@ -1163,6 +1233,7 @@ void sensor_loop(void)
+@@ -1163,6 +1241,7 @@ void sensor_loop(void)
  			k_yield();
  			main_wfi = false;
  		}
@@ -180,7 +195,7 @@ index 3a566e3..0e29801 100644
  #else
  		// TODO: old behavior
  //		led_clock_offset += time_delta;
-@@ -1175,6 +1246,7 @@ void sensor_loop(void)
+@@ -1175,6 +1254,7 @@ void sensor_loop(void)
  		if (main_suspended) // TODO:
  			k_thread_suspend(&sensor_thread_id);
  
@@ -188,7 +203,7 @@ index 3a566e3..0e29801 100644
  		main_running = true;
  	}
  }
-@@ -1217,3 +1289,72 @@ void main_imu_restart(void)
+@@ -1217,3 +1297,72 @@ void main_imu_restart(void)
  	if (main_ok) // only restart fusion if initialized
  		sensor_fusion->init(gyro_actual_time, accel_actual_time, mag_actual_time);
  }
@@ -261,3 +276,39 @@ index 3a566e3..0e29801 100644
 +	}
 +	printk("\n");
 +}
+diff --git a/src/sensor/sensor.h b/src/sensor/sensor.h
+index 6937125..f3cd741 100644
+--- a/src/sensor/sensor.h
++++ b/src/sensor/sensor.h
+@@ -47,6 +47,9 @@ void sensor_fusion_invalidate(void);
+ 
+ void wait_for_threads(void);
+ void main_imu_suspend(void);
++
++/* 诊断：暂停传感器主循环（恢复用 sensor_request_scan(true)） */
++void sensor_loop_pause(void);
+ void main_imu_resume(void);
+ void main_imu_wakeup(void);
+ void main_imu_restart(void);
+@@ -94,7 +97,7 @@ typedef struct sensor_mag {
+ 	float (*get_odr)(void); // return real update time
+ 
+ 	void (*mag_oneshot)(void); // trigger oneshot if exists
+-	void (*mag_read)(float[3]); // any unit (usually gauss)
++	int (*mag_read)(float[3]); // any unit (usually gauss), returns 0 if valid data read, nonzero on failure
+ 	float (*temp_read)(float[3]); // deg C
+ 
+ 	void (*mag_process)(uint8_t*, float[3]); // use if magnetometer is present as an auxiliary sensor, from data read by IMU
+@@ -123,4 +126,10 @@ typedef struct sensor_imu {
+ 	int (*ext_setup)(sensor_ext_mode_t, const sensor_mag_t *mag, uint8_t mag_addr); // mag used for autonomous mode
+ } sensor_imu_t;
+ 
+-#endif
+\ No newline at end of file
++#endif
++
++/* 硬件诊断：打印 nRF/LSM6DSV/QMC 的寄存器与状态 */
++void sensor_diag(void);
++
++/* 取当前融合四元数（自检/诊断用） */
++int sensor_get_quat(float *q);
