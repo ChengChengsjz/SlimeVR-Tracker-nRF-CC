@@ -1,18 +1,19 @@
 diff --git a/src/console.c b/src/console.c
-index 3c2df18..ea377bc 100644
+index 3c2df18..508d300 100644
 --- a/src/console.c
 +++ b/src/console.c
-@@ -7,6 +7,9 @@
+@@ -7,6 +7,10 @@
  #include "build_defines.h"
  #include "parse_args.h"
  #include "connection/pairing.h"
 +#include "selftest/selftest.h"
 +#include "selftest/pintest.h"
++#include "system/power.h"
 +#include "sensor/interface.h"
  
  #if CONFIG_USB_DEVICE_STACK
  #define USB DT_NODELABEL(usbd)
-@@ -23,6 +26,9 @@
+@@ -23,9 +27,23 @@
  #endif
  #include <zephyr/drivers/gpio.h>
  #include <zephyr/sys/base64.h>
@@ -22,7 +23,21 @@ index 3c2df18..ea377bc 100644
  
  #include <ctype.h>
  
-@@ -223,6 +229,11 @@ static void print_battery(void)
++/* 探测前把传感器接口和 IMU 唤醒：固件省电时会挂起接口，
++ * 此时所有寄存器读都返回 0，会把"接口没醒"误判成"器件没应答"。 */
++static void probe_wake(void)
++{
++	sys_interface_resume();
++	main_imu_resume();
++	main_imu_wakeup();
++	k_msleep(8);
++}
++
++
+ LOG_MODULE_REGISTER(console, LOG_LEVEL_INF);
+ 
+ static void console_thread(void);
+@@ -223,6 +241,11 @@ static void print_battery(void)
  	}
  }
  
@@ -34,7 +49,7 @@ index 3c2df18..ea377bc 100644
  static void print_info(void)
  {
  	print_board();
-@@ -537,6 +548,20 @@ static void console_thread(void)
+@@ -537,6 +560,20 @@ static void console_thread(void)
  
  	const char command_info[] = "info";
  	const char command_uptime[] = "uptime";
@@ -55,7 +70,7 @@ index 3c2df18..ea377bc 100644
  	const char command_reboot[] = "reboot";
  	const char command_shutdown[] = "shutdown";
  	const char command_battery[] = "battery";
-@@ -601,6 +626,170 @@ static void console_thread(void)
+@@ -601,6 +638,174 @@ static void console_thread(void)
  		{
  			print_info();
  		}
@@ -73,6 +88,7 @@ index 3c2df18..ea377bc 100644
 +		}
 +		else if (strcmp(argv[0], command_rawtest) == 0)
 +		{
++			probe_wake(); /* command_rawtest */
 +			/* 对比多种读法：单字节 / 2 字节突发 / 3 字节突发，
 +			 * 以及重新配置 SPI 之后再重复，判断是"对齐"还是"总线状态"问题。 */
 +			uint8_t v, b2[2], b3[3];
@@ -112,6 +128,7 @@ index 3c2df18..ea377bc 100644
 +		}
 +		else if (strcmp(argv[0], command_rdtest) == 0)
 +		{
++			probe_wake(); /* command_rdtest */
 +			/* 对比单字节读与突发读：判断该模组的 SPI 读是否存在字节错位 */
 +			uint8_t v = 0;
 +			uint8_t b[6] = {0};
@@ -158,6 +175,7 @@ index 3c2df18..ea377bc 100644
 +		}
 +		else if (strcmp(argv[0], command_hubprobe) == 0)
 +		{
++			probe_wake(); /* command_hubprobe */
 +			/* 传感器 hub 配置矩阵探测：不同批次/变体对 MASTER_CONFIG / IF_CFG
 +			 * 的位定义可能不同，逐组尝试并读 QMC6309(0x7C) reg0x00，期望 0x90。 */
 +			static const uint8_t ifcfg[] = {0x18, 0x38, 0x58, 0x78};
@@ -196,6 +214,7 @@ index 3c2df18..ea377bc 100644
 +		}
 +		else if (strcmp(argv[0], command_dump) == 0)
 +		{
++			probe_wake(); /* command_dump */
 +			/* 寄存器指纹：用于区分 LSM6DSV / LSM6DSV16X 等变体 */
 +			/* 分块 + 间隔，否则传感器告警刷屏会把控制台缓冲区冲掉 */
 +			printk("IMU regs 0x00-0x3F (suffix ? = read error):\n");
@@ -226,7 +245,7 @@ index 3c2df18..ea377bc 100644
  		else if (strcmp(argv[0], command_uptime) == 0)
  		{
  			uint64_t uptime = k_uptime_ticks();
-@@ -677,7 +866,8 @@ static void console_thread(void)
+@@ -677,7 +882,8 @@ static void console_thread(void)
  		else if (strcmp(argv[0], command_dfu) == 0)
  		{
  #if ADAFRUIT_BOOTLOADER
@@ -236,7 +255,7 @@ index 3c2df18..ea377bc 100644
  #endif
  #if NRF5_BOOTLOADER
  			gpio_pin_configure(gpio_dev, 19, GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW);
-@@ -814,4 +1004,4 @@ static void console_thread(void)
+@@ -814,4 +1020,4 @@ static void console_thread(void)
  	}
  }
  
