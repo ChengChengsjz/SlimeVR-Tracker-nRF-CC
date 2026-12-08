@@ -1,5 +1,5 @@
 diff --git a/src/sensor/imu/LSM6DSV.c b/src/sensor/imu/LSM6DSV.c
-index 110fb2c..b99ecea 100644
+index 110fb2c..3c2ae8d 100644
 --- a/src/sensor/imu/LSM6DSV.c
 +++ b/src/sensor/imu/LSM6DSV.c
 @@ -316,6 +316,12 @@ int lsm_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag_a
@@ -15,7 +15,7 @@ index 110fb2c..b99ecea 100644
  			// enable internal pull-up for auxiliary I2C
  			err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_IF_CFG, 0x58); // SHUB_PU_EN, INT H_LACTIVE active low, PP_OD open-drain
  			sensor_interface_ext_configure(&sensor_ext_lsm6dsv);
-@@ -332,74 +338,151 @@ int lsm_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag_a
+@@ -332,74 +338,187 @@ int lsm_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag_a
  	return err;
  }
  
@@ -190,6 +190,42 @@ index 110fb2c..b99ecea 100644
 +	return err ? err : page_err;
 +}
 +
++/* 诊断用：page-aware 的 sensor-hub 配置矩阵。
++ * 必须先 lsm_ext_page(true) 切到 hub 页，否则 MASTER_CONFIG / IF_CFG 会写到
++ * 普通页、回读为 0，得到的 NACK 结论是假的。 */
++void lsm_hub_probe(void)
++{
++	static const uint8_t ifcfg[] = {0x18, 0x38, 0x58, 0x78};
++	static const uint8_t mcfg[] = {0x10, 0x14, 0x44, 0x4C};
++
++	printk("hubprobe(page-aware) start\n");
++
++	for (int a = 0; a < 4; a++) {
++		for (int b = 0; b < 4; b++) {
++			uint8_t st = 0, st2 = 0, v = 0xEE;
++			uint8_t sub = 0x00;
++
++			lsm_ext_page(true);
++			k_usleep(2000);
++			ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_MASTER_CONFIG, mcfg[b]);
++			ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_IF_CFG, ifcfg[a]);
++			k_usleep(2000);
++			ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_STATUS_MASTER, &st);
++
++			int e = lsm_ext_write_read(0x7C, &sub, 1, &v, 1);
++
++			ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_STATUS_MASTER, &st2);
++			printk("if=%02X mc=%02X st=%02X nack=%d 0x7C=%d/%02X st2=%02X\n",
++			       ifcfg[a], mcfg[b], st,
++			       (st & LSM6DSV_SHUB_NACK_MASK) ? 1 : 0, e, v, st2);
++			k_msleep(25);
++		}
++	}
++
++	lsm_ext_page(false);
++	printk("hubprobe done\n");
++}
++
 +int lsm_ext_write(const uint8_t addr, const uint8_t *buf, uint32_t num_bytes)
 +{
 +	if (!buf || num_bytes != 2) {
@@ -200,9 +236,9 @@ index 110fb2c..b99ecea 100644
 +	if (err) {
 +		LOG_WRN("External write failed (err %d)", err);
 +	}
-+	return err;
-+}
-+
+ 	return err;
+ }
+ 
 +int lsm_ext_write_read(const uint8_t addr, const uint8_t *write_buf, size_t num_write, uint8_t *read_buf,
 +		       size_t num_read)
 +{
@@ -214,10 +250,23 @@ index 110fb2c..b99ecea 100644
 +	if (err) {
 +		LOG_WRN("External read failed (err %d)", err);
 +	}
- 	return err;
- }
- 
++	return err;
++}
++
 +
  const sensor_imu_t sensor_imu_lsm6dsv = {
  	*lsm_init,
  	*lsm_shutdown,
+diff --git a/src/sensor/imu/LSM6DSV.h b/src/sensor/imu/LSM6DSV.h
+index b45815c..104c41b 100644
+--- a/src/sensor/imu/LSM6DSV.h
++++ b/src/sensor/imu/LSM6DSV.h
+@@ -113,6 +113,8 @@ uint8_t lsm_setup_WOM(void);
+ 
+ int lsm_ext_setup(sensor_ext_mode_t, const sensor_mag_t *mag, uint8_t mag_addr);
+ 
++void lsm_hub_probe(void);
++
+ int lsm_ext_write(const uint8_t addr, const uint8_t *buf, uint32_t num_bytes);
+ int lsm_ext_write_read(const uint8_t addr, const uint8_t *write_buf, size_t num_write, uint8_t *read_buf, size_t num_read);
+ 
