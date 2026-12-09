@@ -104,3 +104,31 @@ esb_event: Added tracker DEB02CBAE086 with tracker id 0 (rssi -44)
 2. 不要用 `clear`/`reset_*` 之外的猜测去试，先量 `tx_ok`
 3. `-ENOMEM` 在 ESB 里只有一个含义：TX FIFO 满；先怀疑泄漏，再怀疑射频
 4. 排障固件的 `esbstat` 是通用工具，以后遇到"连不上"的板子先跑它
+
+## 这个 bug 是上游 NCS 的，不是 SlimeVR / jitingcn 引入的
+
+对比了三个 SDK 源码（2026-12-10 取 GitHub 原始文件）：
+
+| SDK | 来源 | TX 失败分支是否出队 |
+|---|---|---|
+| **stock NCS v3.1.1** | `nrfconnect/sdk-nrf` | ❌ 无（L1447-1448 只置 `INT_TX_FAILED_MSK`；全文 3 处 `tx_fifo_remove_last()` 全在成功路径） |
+| **SlimeVR/sdk-nrf v3.1-slimevr**（官方固件用） | `SlimeVR/sdk-nrf` | ❌ 无（L1449-1450，与 stock 3.1.1 完全一致） |
+| **jitingcn/sdk-nrf v3.4-branch**（基于 NCS 3.4.0） | `jitingcn/sdk-nrf` | ❌ 无（L2002-2009 只 `atomic_set_bit(ESB_EVENT_TX_FAILED)`，没有 `tx_fifo_remove_first()`） |
+
+结论：
+- **官方固件有这个问题**（`official_firmware/west.yml` 里 pin 的是 `SlimeVR/sdk-nrf` 的 `v3.1-slimevr`）
+- **jitingcn 的固件也有**（3.4 分支重写了实现，失败路径依然不出队）
+- 根子在 **Nordic 上游 NCS**，不是哪家 fork 自己写坏的
+
+3.4 分支的变化（不影响结论）：
+- `tx_fifo.count` 改成 `atomic_t`，函数改名 `tx_fifo_remove_first()`
+- 新增 `esb_flush_tx()`（L3269-3301）可以清空，但**失败时不会自动调用**
+- `esb_write_payload()` 仍是 `count >= CONFIG_ESB_TX_FIFO_SIZE` 就返回 `-ENOMEM`（L2893）
+
+因此给 jitingcn 的 3.4 分支打补丁时，要改成在 L2009 之前调用 `tx_fifo_remove_first()`。
+
+## 上游反馈建议
+
+1. 给 `nrfconnect/sdk-nrf` 提 issue：`subsys/esb` 在 TX 重传耗尽时不释放 TX FIFO 槽位
+2. 给 `SlimeVR/sdk-nrf` 和 `jitingcn/sdk-nrf` 各提一个 PR，指向本文的补丁
+3. 我们自己先在构建里带上 `patches/nrf/0001-esb-tx-failed-fifo-leak.patch`
