@@ -1,314 +1,144 @@
-diff --git a/src/sensor/sensor.c b/src/sensor/sensor.c
-index 3a566e3..b95d7ba 100644
---- a/src/sensor/sensor.c
-+++ b/src/sensor/sensor.c
-@@ -28,9 +28,15 @@
+diff --git a/src/connection/esb.c b/src/connection/esb.c
+index d3aa9dc..fb04fec 100644
+--- a/src/connection/esb.c
++++ b/src/connection/esb.c
+@@ -102,11 +102,28 @@ void found_dongle(uint64_t dongle_hwid, uint8_t channel, int32_t received_time)
+ }
  
- #include <math.h>
- #include <hal/nrf_gpio.h>
-+#include <hal/nrf_ficr.h>
- 
- #include "fusion/fusions.h"
- #include "sensors.h"
-+#if defined(CONFIG_SLIMENRF_FAKE_SENSOR)
-+#include "selftest/fake.h"
-+#include "selftest/fake_imu.h"
-+#endif
-+#include "mag/QMC6309.h"
- 
- #include "sensor.h"
- 
-@@ -217,6 +223,20 @@ int sensor_scan(void)
- 	sensor_sensor_scanning = true;
- 
- 	sensor_scan_read();
-+#if defined(CONFIG_SLIMENRF_FAKE_SENSOR)
-+	/* 排障模式：跳过真实传感器扫描，用假 IMU 驱动让 sensor_loop 无条件跑起来 */
-+	sensor_imu = &sensor_imu_fake;
-+	sensor_mag = &sensor_mag_none;
-+	sensor_scan_write();
-+	connection_update_sensor_ids(IMU_LSM6DSV, MAG_QMC6309); /* 上报 LSM6DSV + 有磁力计 */
-+	sensor_imu_id = IMU_LSM6DSV;
-+	sensor_mag_id = MAG_QMC6309;
-+	sensor_sensor_init = true;
-+	sensor_sensor_scanning = false;
-+	set_status(SYS_STATUS_SENSOR_ERROR, false);
-+	LOG_INF("排障模式：假 IMU 驱动就绪，跳过真实传感器扫描");
-+	return 0;
-+#endif
- 	int imu_id = -1;
- #if SENSOR_IMU_SPI_EXISTS
- 	// for SPI scan, set frequency of 10MHz, it will be set later by the driver initialization if needed
-@@ -293,7 +313,7 @@ int sensor_scan(void)
- 		if (!err)
- 		{
- 			LOG_INF("Scanning bus for magnetometer through IMU passthrough");
--			if (sensor_mag_dev.addr > 0x80) // marked as external
-+			if (sensor_mag_dev.addr > 0x80 && sensor_mag_dev.addr != 0xFF) // marked as external; 0xFF 是“未找到”标记，不能解码成 0x7F
- 			{
- 				sensor_mag_dev.addr &= 0x7F;
- 			}
-@@ -315,11 +335,14 @@ int sensor_scan(void)
- 	if (mag_id < 0 && (sensor_imu_dev_reg & 0x80)) // SPI IMU
- 	{
- 		// IMU may support I2CM if the magnetometer is connected through the IMU
-+		/* 磁力计上电后需要时间才会应答；不等就扫，hub 会返回 0xFF 并被表里的
-+		 * QMC5883L(0x0D/0xFF) 条目误匹配。 */
-+		k_msleep(500);
- 		int err = sensor_imu->ext_setup(SENSOR_EXT_MODE_I2CM_PROXY, NULL, 0);
- 		if (!err)
- 		{
- 			LOG_INF("Scanning bus for magnetometer through IMU I2CM");
--			if (sensor_mag_dev.addr > 0x80) // marked as external
-+			if (sensor_mag_dev.addr > 0x80 && sensor_mag_dev.addr != 0xFF) // marked as external; 0xFF 是“未找到”标记，不能解码成 0x7F
- 			{
- 				sensor_mag_dev.addr &= 0x7F;
- 			}
-@@ -328,7 +351,17 @@ int sensor_scan(void)
- 				sensor_mag_dev.addr = 0x00; // reset magnetometer data
- 				sensor_mag_dev_reg = 0xFF;
- 			}
-+			/* 磁力计挂在 IMU 的 I2C 主控后面，上电后需要一点时间才会应答；只扫一次时冷启动常读回 0x00，这里重试几次。 */
-+      for (int attempt = 0; attempt < 10 && mag_id < 0; attempt++)
-+			{
-+				if (attempt > 0)
-+				{
-+					k_msleep(100);
-+					sensor_mag_dev.addr = 0x00;
-+					sensor_mag_dev_reg = 0xFF;
-+				}
- 			mag_id = sensor_scan_mag_ext(sensor_interface_ext_get(), &sensor_mag_dev.addr, &sensor_mag_dev_reg);
-+			}
- 			if (mag_id >= 0 && mag_id < (int)ARRAY_SIZE(sensor_mags) && sensor_mags[mag_id] != NULL && sensor_mags[mag_id] != &sensor_mag_none)
- 			{
- 				err = sensor_interface_register_sensor_mag_ext(sensor_mag_dev.addr, sensor_mags[mag_id]->ext_min_burst, sensor_mags[mag_id]->ext_burst);
-@@ -338,7 +371,8 @@ int sensor_scan(void)
- 					mag_id = -1;
- 					LOG_ERR("Failed to register magnetometer external interface");
- 				}
--			}
-+				/* QMC6309H 与 QMC6309 共用同一个驱动，靠地址区分：0x0C 是 H 版。 */
-+						}
- 		}
- 	}
- #endif
-@@ -372,7 +406,12 @@ int sensor_scan(void)
- 	}
- 
- 	sensor_scan_write();
-+#if defined(CONFIG_SLIMENRF_FAKE_SENSOR)
-+	/* 排障模式：上报"有磁力计"，让 SlimeVR 显示磁力计（数据由假数据流提供） */
-+	connection_update_sensor_ids(imu_id, 0);
-+#else
- 	connection_update_sensor_ids(imu_id, mag_id);
-+#endif
- 	sensor_imu_id = imu_id;
- 	sensor_mag_id = mag_id;
- 
-@@ -384,6 +423,14 @@ int sensor_scan(void)
- 
- static bool main_running = false;
- 
-+/* 诊断用：停掉传感器主循环，让控制台能独占 SPI 做寄存器探测。
-+ * 不停接口/不断电，恢复用 sensor_request_scan(true)。 */
-+void sensor_loop_pause(void)
-+{
-+	k_thread_abort(&sensor_thread_id);
-+	LOG_INF("Sensor loop paused by console (probe mode)");
-+}
+ // TODO Split into multiple functions
++/* ---- ESB 事件埋点（诊断用）----------------------------------------
++ * 目的：判断 tracker 侧 ESB 的 TX 完成事件到底有没有触发。
++ * 现象是配对时 esb_write_payload 在 8 个包之后返回 -ENOMEM，
++ * 若 tx_success 恒为 0 而 dongle 确实收到了包，则说明发送完成中断没来。
++ * 控制台用 esbstat 查看，esbstat reset 清零。
++ */
++volatile uint32_t esb_dbg_tx_success;
++volatile uint32_t esb_dbg_tx_failed;
++volatile uint32_t esb_dbg_rx;
++volatile uint32_t esb_dbg_tx_rejected;   /* 主动丢弃/未接受 */
++volatile uint32_t esb_dbg_write_attempts;
++volatile uint32_t esb_dbg_write_enomem;
++volatile uint32_t esb_dbg_last_success_ms;
++volatile uint32_t esb_dbg_last_failed_ms;
 +
- int sensor_request_scan(bool force)
+ void event_handler(struct esb_evt const *event)
  {
- 	if (sensor_sensor_init && !force)
-@@ -815,7 +862,25 @@ void sensor_loop(void)
+ 	switch (event->evt_id)
+ 	{
+ 	case ESB_EVENT_TX_SUCCESS:
++		esb_dbg_tx_success++;
++		esb_dbg_last_success_ms = k_uptime_get_32();
+ 		last_tx_success = k_uptime_get();
+ 		if (tx_errors > TX_ERROR_CLEAR_RATE)
+ 			tx_errors -= TX_ERROR_CLEAR_RATE;
+@@ -115,6 +132,8 @@ void event_handler(struct esb_evt const *event)
+ 		LOG_DBG("TX SUCCESS");
+ 		break;
+ 	case ESB_EVENT_TX_FAILED:
++		esb_dbg_tx_failed++;
++		esb_dbg_last_failed_ms = k_uptime_get_32();
+ 		last_tx_fail = k_uptime_get();
+ 		if (tx_errors < TX_ERROR_MAX)
+ 			tx_errors++;
+@@ -122,6 +141,7 @@ void event_handler(struct esb_evt const *event)
+ 		LOG_DBG("TX FAILED, last packet %d", last_packet_sequence);
+ 		break;
+ 	case ESB_EVENT_RX_RECEIVED:
++		esb_dbg_rx++;
+ 		LOG_DBG("RX");
+ 		int err = 0;
+ 		while (!err) // zero, rx success
+@@ -219,6 +239,7 @@ void event_handler(struct esb_evt const *event)
+ 						// int32_t roundtrip_time = time - packet_time;
+ 
+ 						tdma_update_timer_offset(diff);
++						esb_skip_tdma = false; // 已同步窗口与时基，恢复正常 TDMA 门控
+ 						// if(ABS(diff) != 0)
+ 						// 	LOG_WRN("Our: %d, packet: %d, dongle's: %d, diff: %d, roundtrip: %d (was slot %d), clock 0x%08x", time, packet_time, received_time, diff, roundtrip_time, tdma_get_slot(packet_time), nrf_clock_lf_src_get(NRF_CLOCK));
+ 						break;
+@@ -254,6 +275,8 @@ void esb_set_tracker_state(enum esb_tracker_state state) {
+ 	enum esb_tracker_state old_state = esb_tracker_state;
+ 	esb_tracker_state_last_change = k_uptime_get_32();
+ 	esb_tracker_state = state;
++	if(state == CONNECTED)
++		tx_errors = 0; // 新链路：不继承连接阶段累积的失败计数
+ 	LOG_INF("ESB state change: %d -> %d", old_state, state);
+ }
+ 
+@@ -495,6 +518,10 @@ void esb_send_ping() {
+ 	esb_set_tracker_state(ping_request.return_state);
+ }
+ 
++int esb_get_tx_errors(void) {
++	return tx_errors;
++}
++
+ bool esb_ready(void) {
+ 	return esb_initialized && esb_get_tracker_state() == CONNECTED;
+ }
+@@ -533,14 +560,21 @@ void connect_to_dongle() {
+ 	clocks_start();
+ 	if(esb_initialize(true, false) != 0)
  		return;
- 	main_running = true;
- 	sys_interface_resume(); // make sure interfaces are enabled
-+#if defined(CONFIG_SLIMENRF_FAKE_SENSOR)
-+	/* 排障模式：跳过真实 sensor_init（它会因为假驱动/无磁力计而失败，
-+	 * 导致 main_ok=false、融合不跑、SlimeVR 收不到姿态）。
-+	 * 这里直接初始化 fusion 并给出合理的时间基。 */
-+	int err = 0;
-+	fusion_id = CLAMP(CONFIG_2_SETTINGS_READ(CONFIG_2_SENSOR_FUSION), 0, FUSION_COUNT - 1);
-+	sensor_fusion = sensor_fusions[fusion_id];
-+	if (sensor_fusion == NULL) {
-+		sensor_fusion = sensor_fusions[0];
-+	}
-+	accel_actual_time = 0.01f;
-+	gyro_actual_time = 0.01f;
-+	mag_actual_time = 0.1f;
-+	sensor_actual_time = 0.01f;
-+	sensor_fusion->init(gyro_actual_time, accel_actual_time, mag_actual_time);
-+	LOG_INF("排障模式：fusion 已初始化（VQF 直接喂假数据）");
-+#else
- 	int err = sensor_init(); // Initialize IMUs and Fusion // TODO: run as thread before loop
-+#endif
- 	// TODO: handle imu init error, maybe restart device?
- 	// TODO: on failure to init, disable sensor interface
- 	if (err)
-@@ -876,11 +941,14 @@ void sensor_loop(void)
- 			// Read magnetometer, if in manual mode
- 			float raw_m[3];
- 			bool mag_read = false;
-+#if defined(CONFIG_SLIMENRF_FAKE_SENSOR)
-+			mag_read = true; /* 假数据模式：跳过真实磁力计读取 */
-+#else
- 			if (mag_manual && (k_uptime_get() - last_mag_time > mag_interval)) // some magnetometer do not have int pin // TODO: implement for magnetometer that does, or read status byte
- 			{
--				mag_read = true;
--				sensor_mag->mag_read(raw_m); // reading mag last, and it will be processed last
-+				mag_read = (sensor_mag->mag_read(raw_m) == 0); // reading mag last, and it will be processed last
- 			}
-+#endif
- #if DEBUG
- 			if (valid_acquisition)
- 				total_interface_time += k_uptime_ticks() - loop_begin;
-@@ -921,6 +989,11 @@ void sensor_loop(void)
- 				float raw_a[3] = {0};
- 				float raw_g[3] = {0};
- 				sensor_data_attrs_t attrs = sensor_imu->data_process(i, raw_data, raw_a, raw_g, raw_m);
-+#if defined(CONFIG_SLIMENRF_FAKE_SENSOR)
-+				/* 排障模式：用可预测的合成波形覆盖真实传感器读数 */
-+				selftest_fake_data(raw_a, raw_g, raw_m);
-+				attrs = DATA_VALID_ACCEL | DATA_VALID_GYRO | DATA_VALID_MAG;
-+#endif
- 				if (attrs & DATA_INVALID)
- 					continue; // skip on error
- 
-@@ -1147,6 +1220,11 @@ void sensor_loop(void)
- 
- #if IMU_INT_EXISTS
- 		sensor_data_time = 0; // reset data time
-+#if defined(CONFIG_SLIMENRF_FAKE_SENSOR)
-+		/* 假 IMU 没有真实 DRDY 中断：直接按更新周期跑，不刷超时告警，
-+		 * 否则每 16ms 一条 warning 会把串口刷满、淹没 info 等命令响应。 */
-+		k_msleep(sensor_update_time_ms);
-+#else
- 		if (!main_wfi)
- 		{
- 			main_wfi = true; // TODO: this is terrible
-@@ -1163,6 +1241,7 @@ void sensor_loop(void)
- 			k_yield();
- 			main_wfi = false;
- 		}
-+#endif /* CONFIG_SLIMENRF_FAKE_SENSOR */
- #else
- 		// TODO: old behavior
- //		led_clock_offset += time_delta;
-@@ -1175,6 +1254,7 @@ void sensor_loop(void)
- 		if (main_suspended) // TODO:
- 			k_thread_suspend(&sensor_thread_id);
- 
-+		/* 传感器线程是必须持续运行的路径：卡死时让看门狗复位并回退到 UF2 */
- 		main_running = true;
++	// During connect the tracker has no assigned window yet; a stale/misaligned
++	// retained->tdma_window (or RTC drift) can gate the CONNECT request into the
++	// wrong TDMA slot. Disable TDMA gating so the request fires on every loop tick.
++	esb_skip_tdma = true;
+ 	uint64_t start = k_uptime_get();
+-	while(esb_get_tracker_state() == DONGLE_CONNECT && start + 1000 > k_uptime_get()) {
++	while(esb_get_tracker_state() == DONGLE_CONNECT && start + 3000 > k_uptime_get()) {
+ 		populate_connect_payload();
+ 		esb_write_current();
+ 		k_msleep(15);
  	}
+-	if(esb_get_tracker_state() == DONGLE_CONNECT)
++	if(esb_get_tracker_state() == DONGLE_CONNECT) {
++		esb_skip_tdma = false; // 回退 FIND_DONGLE 前复位，保证下次从干净状态开始
+ 		esb_set_tracker_state(FIND_DONGLE);
++	}
++	// else: 已进入 CONNECTED，保持 esb_skip_tdma=true，等 WINDOW_INFO 触发重同步后再复位
  }
-@@ -1217,3 +1297,72 @@ void main_imu_restart(void)
- 	if (main_ok) // only restart fusion if initialized
- 		sensor_fusion->init(gyro_actual_time, accel_actual_time, mag_actual_time);
- }
-+
-+
-+int sensor_get_quat(float *q)
-+{
-+	if (!main_ok) {
-+		return -1;
-+	}
-+	sensor_fusion->get_quat(q);
-+	return 0;
-+}
-+
-+/* 诊断：读 nRF FICR、LSM6DSV（原始 SPI）、QMC（当前注册的 MAG 接口）。
-+ * 不依赖传感器是否已注册——IMU 用 DT 的 SPI 设备直读，用于判断“芯片是否还活着”。 */
-+void sensor_diag(void)
-+{
-+	uint8_t v = 0;
-+	int e = 0;
-+
-+	printk("\n== nRF52840 ==\n");
-+	uint64_t devid = ((uint64_t)NRF_FICR->DEVICEID[1] << 32) | NRF_FICR->DEVICEID[0];
-+	printk("DEVICEID: 0x%012llx\n", devid);
-+	printk("PART: 0x%08X (nRF52840=0x00052840)\n", NRF_FICR->INFO.PART);
-+
-+	printk("\n== LSM6DSV ==\n");
-+	if (sensor_interface_dev_is_registered(SENSOR_INTERFACE_DEV_IMU)) {
-+		uint8_t regs[] = {0x0F, 0x10, 0x11, 0x12, 0x1E};
-+		const char *names[] = {"WHO_AM_I(0x0F)","CTRL1_XL(0x10)","CTRL2_G(0x11)","CTRL3_C(0x12)","STATUS(0x1E)"};
-+		for (int i = 0; i < 5; i++) {
-+			e = ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, regs[i], &v);
-+			printk("%s = 0x%02X  err=%d\n", names[i], v, e);
-+		}
-+	}
-+#if SENSOR_IMU_SPI_EXISTS
-+	else if (spi_is_ready_dt(&sensor_imu_spi_dev)) {
-+		/* IMU 未注册：用 DT 原始 SPI 读 WHO_AM_I 判断芯片是否存活 */
-+		uint8_t r = 0x0F | 0x80;
-+		uint8_t rbuf[2] = {0, 0};
-+		struct spi_buf tx_buf = {.buf = &r, .len = 1};
-+		const struct spi_buf_set tx = {.buffers = &tx_buf, .count = 1};
-+		struct spi_buf rx_buf = {.buf = rbuf, .len = 2};
-+		const struct spi_buf_set rx = {.buffers = &rx_buf, .count = 1};
-+		e = spi_transceive_dt(&sensor_imu_spi_dev, &tx, &rx);
-+		printk("WHO_AM_I(0x0F) raw = 0x%02X  err=%d\n", rbuf[1], e);
-+	} else {
-+		printk("SPI 设备未就绪\n");
-+	}
-+#else
-+	else {
-+		printk("无 SPI IMU 总线\n");
-+	}
-+#endif
-+
-+	printk("\n== QMC 磁力计（当前注册的 MAG 接口）==\n");
-+	if (sensor_mag_dev.addr == 0 || (sensor_mag_dev.addr & 0x7F) == 0x7F) {
-+		printk("磁力计未注册（addr=0x%02X），跳过。\n", sensor_mag_dev.addr);
-+	} else {
-+		e = ssi_reg_read_byte(SENSOR_INTERFACE_DEV_MAG, 0x00, &v);
-+		printk("CHIP_ID(0x00) = 0x%02X  err=%d  [QMC6309=0x90, QMC6310=0x80]\n", v, e);
-+		e = ssi_reg_read_byte(SENSOR_INTERFACE_DEV_MAG, 0x09, &v);
-+		printk("STAT(0x09)    = 0x%02X  err=%d\n", v, e);
-+		printk("  NVM_LOAD_DONE(D4)=%d NVM_RDY(D3)=%d ST_RDY(D2)=%d OVFL(D1)=%d DRDY(D0)=%d\n",
-+			(v>>4)&1, (v>>3)&1, (v>>2)&1, (v>>1)&1, v&1);
-+		e = ssi_reg_read_byte(SENSOR_INTERFACE_DEV_MAG, 0x0A, &v);
-+		printk("CTRL1(0x0A)  = 0x%02X  err=%d\n", v, e);
-+		e = ssi_reg_read_byte(SENSOR_INTERFACE_DEV_MAG, 0x0B, &v);
-+		printk("CTRL2(0x0B)  = 0x%02X  err=%d\n", v, e);
-+	}
-+	printk("\n");
-+}
-diff --git a/src/sensor/sensor.h b/src/sensor/sensor.h
-index 6937125..f3cd741 100644
---- a/src/sensor/sensor.h
-+++ b/src/sensor/sensor.h
-@@ -47,6 +47,9 @@ void sensor_fusion_invalidate(void);
  
- void wait_for_threads(void);
- void main_imu_suspend(void);
-+
-+/* 诊断：暂停传感器主循环（恢复用 sensor_request_scan(true)） */
-+void sensor_loop_pause(void);
- void main_imu_resume(void);
- void main_imu_wakeup(void);
- void main_imu_restart(void);
-@@ -94,7 +97,7 @@ typedef struct sensor_mag {
- 	float (*get_odr)(void); // return real update time
+ bool should_raise_errors() {
+@@ -668,6 +702,7 @@ static void esb_thread(void)
+ 				clocks_allow_stopping(true);
+ 				if(tx_errors >= TX_ERROR_THRESHOLD)
+ 				{
++					esb_skip_tdma = false; // 阈值踢出前复位，避免 skip_tdma 残留
+ 					esb_set_tracker_state(CONNECTION_ERROR);
+ 				}
+ 				else if (tx_errors < TX_ERROR_THRESHOLD && get_status(SYS_STATUS_CONNECTION_ERROR))
+diff --git a/src/connection/pairing.c b/src/connection/pairing.c
+index 6517de3..aae6b13 100644
+--- a/src/connection/pairing.c
++++ b/src/connection/pairing.c
+@@ -8,6 +8,13 @@
+ #include <stdlib.h>
+ #include <zephyr/kernel.h>
  
- 	void (*mag_oneshot)(void); // trigger oneshot if exists
--	void (*mag_read)(float[3]); // any unit (usually gauss)
-+	int (*mag_read)(float[3]); // any unit (usually gauss), returns 0 if valid data read, nonzero on failure
- 	float (*temp_read)(float[3]); // deg C
- 
- 	void (*mag_process)(uint8_t*, float[3]); // use if magnetometer is present as an auxiliary sensor, from data read by IMU
-@@ -123,4 +126,10 @@ typedef struct sensor_imu {
- 	int (*ext_setup)(sensor_ext_mode_t, const sensor_mag_t *mag, uint8_t mag_addr); // mag used for autonomous mode
- } sensor_imu_t;
- 
--#endif
-\ No newline at end of file
-+#endif
++/* 诊断埋点（定义在 esb.c），用于判断 TX 完成事件是否触发 */
++extern volatile uint32_t esb_dbg_tx_success;
++extern volatile uint32_t esb_dbg_tx_failed;
++extern volatile uint32_t esb_dbg_rx;
++extern volatile uint32_t esb_dbg_write_attempts;
++extern volatile uint32_t esb_dbg_write_enomem;
 +
-+/* 硬件诊断：打印 nRF/LSM6DSV/QMC 的寄存器与状态 */
-+void sensor_diag(void);
-+
-+/* 取当前融合四元数（自检/诊断用） */
-+int sensor_get_quat(float *q);
+ LOG_MODULE_REGISTER(pairing, LOG_LEVEL_INF);
+ 
+ static struct pairing_discovery* discovered_dongles = NULL;
+@@ -184,9 +191,14 @@ bool pairing_pick_dongle_and_pair(void) {
+             while(start + 2000 > k_uptime_get_32() && esb_get_tracker_state() == PAIRING_PICK_DONGLE) {
+                 // TODO If we use channel hopping, we need to do something with timings here
+                 // We should sync our timer to the received packets
++                esb_dbg_write_attempts++;
+                 int ret = esb_write_payload(&tx_payload_pair);
+                 if(ret < 0) {
+-                    LOG_ERR("Write error: %d", ret);
++                    if(ret == -ENOMEM) esb_dbg_write_enomem++;
++                    LOG_ERR("Write error: %d (attempts=%u enomem=%u ok_tx=%u fail_tx=%u rx=%u)",
++                            ret, (unsigned)esb_dbg_write_attempts, (unsigned)esb_dbg_write_enomem,
++                            (unsigned)esb_dbg_tx_success, (unsigned)esb_dbg_tx_failed,
++                            (unsigned)esb_dbg_rx);
+                     return false;
+                 }
+                 ret = esb_start_tx();

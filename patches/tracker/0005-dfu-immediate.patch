@@ -1,19 +1,27 @@
 diff --git a/src/console.c b/src/console.c
-index 3c2df18..e58e804 100644
+index 3c2df18..7353c08 100644
 --- a/src/console.c
 +++ b/src/console.c
-@@ -7,6 +7,10 @@
+@@ -7,6 +7,18 @@
  #include "build_defines.h"
  #include "parse_args.h"
  #include "connection/pairing.h"
 +#include "selftest/selftest.h"
 +#include "selftest/pintest.h"
 +#include "system/power.h"
++
++extern volatile uint32_t esb_dbg_tx_success;
++extern volatile uint32_t esb_dbg_tx_failed;
++extern volatile uint32_t esb_dbg_rx;
++extern volatile uint32_t esb_dbg_write_attempts;
++extern volatile uint32_t esb_dbg_write_enomem;
++extern volatile uint32_t esb_dbg_last_success_ms;
++extern volatile uint32_t esb_dbg_last_failed_ms;
 +#include "sensor/interface.h"
  
  #if CONFIG_USB_DEVICE_STACK
  #define USB DT_NODELABEL(usbd)
-@@ -23,9 +27,23 @@
+@@ -23,9 +35,23 @@
  #endif
  #include <zephyr/drivers/gpio.h>
  #include <zephyr/sys/base64.h>
@@ -37,7 +45,7 @@ index 3c2df18..e58e804 100644
  LOG_MODULE_REGISTER(console, LOG_LEVEL_INF);
  
  static void console_thread(void);
-@@ -223,6 +241,11 @@ static void print_battery(void)
+@@ -223,6 +249,11 @@ static void print_battery(void)
  	}
  }
  
@@ -49,7 +57,7 @@ index 3c2df18..e58e804 100644
  static void print_info(void)
  {
  	print_board();
-@@ -537,6 +560,23 @@ static void console_thread(void)
+@@ -537,6 +568,25 @@ static void console_thread(void)
  
  	const char command_info[] = "info";
  	const char command_uptime[] = "uptime";
@@ -69,11 +77,13 @@ index 3c2df18..e58e804 100644
 +	const char command_dummy[] = "dummy";
 +	const char command_rdtest[] = "rdtest";
 +	const char command_pause[] = "pause";
++	const char command_vcc[] = "vcc";
++	const char command_esbstat[] = "esbstat";
 +	const char command_rawtest[] = "rawtest";
  	const char command_reboot[] = "reboot";
  	const char command_shutdown[] = "shutdown";
  	const char command_battery[] = "battery";
-@@ -601,6 +641,193 @@ static void console_thread(void)
+@@ -601,6 +651,231 @@ static void console_thread(void)
  		{
  			print_info();
  		}
@@ -87,6 +97,10 @@ index 3c2df18..e58e804 100644
 +		}
 +		else if (strcmp(argv[0], command_pintest) == 0)
 +		{
++			/* pintest 会把 SPI/CS/INT 抢过来当 GPIO，传感器循环还在跑会崩，
++			 * 所以先停循环；测完用 scan 恢复。 */
++			sensor_loop_pause();
++			k_msleep(20);
 +			pintest_run();
 +		}
 +		else if (strcmp(argv[0], command_rawtest) == 0)
@@ -123,6 +137,40 @@ index 3c2df18..e58e804 100644
 +			b3[0] = b3[1] = b3[2] = 0;
 +			ssi_burst_read(SENSOR_INTERFACE_DEV_IMU, 0x0F, b3, 3);
 +			printk("B burst3 0x0F = %02X %02X %02X\n", b3[0], b3[1], b3[2]);
++		}
++		else if (strcmp(argv[0], command_esbstat) == 0)
++		{
++			/* ESB 事件埋点：判断 TX 完成事件是否触发 */
++			if (argc > 1 && strcmp(argv[1], "reset") == 0) {
++				esb_dbg_tx_success = 0; esb_dbg_tx_failed = 0; esb_dbg_rx = 0;
++				esb_dbg_write_attempts = 0; esb_dbg_write_enomem = 0;
++				esb_dbg_last_success_ms = 0; esb_dbg_last_failed_ms = 0;
++				printk("esbstat cleared\n");
++			} else {
++				printk("tx_ok=%u tx_fail=%u rx=%u write_att=%u write_enomem=%u last_ok=%ums last_fail=%ums\n",
++				       (unsigned)esb_dbg_tx_success, (unsigned)esb_dbg_tx_failed,
++				       (unsigned)esb_dbg_rx, (unsigned)esb_dbg_write_attempts,
++				       (unsigned)esb_dbg_write_enomem,
++				       (unsigned)esb_dbg_last_success_ms, (unsigned)esb_dbg_last_failed_ms);
++			}
++		}
++		else if (strcmp(argv[0], command_vcc) == 0)
++		{
++			/* 板级 DTS 里的 vcc-gpios(P0.17) / gnd-gpios(P0.20) 固件从未使用。
++			 * 若某块板把传感器供电接在这两个脚上，需要手动打开。
++			 * 用法: vcc on|off  （on = P0.17 推挽高 + P0.20 拉低） */
++			const struct device *g0 = DEVICE_DT_GET(DT_NODELABEL(gpio0));
++			bool on = (argc > 1 && strcmp(argv[1], "on") == 0);
++			if (!device_is_ready(g0)) {
++				printk("gpio0 not ready\n");
++			} else {
++				gpio_pin_configure(g0, 17, (on ? (GPIO_OUTPUT | GPIO_OUTPUT_INIT_HIGH)
++							       : (GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW)) | GPIO_INPUT);
++				gpio_pin_configure(g0, 20, GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW);
++				k_msleep(30);
++				printk("vcc en=%d : P0.17=%d P0.20=%d\n", on,
++				       gpio_pin_get_raw(g0, 17), gpio_pin_get_raw(g0, 20));
++			}
 +		}
 +		else if (strcmp(argv[0], command_pause) == 0)
 +		{
@@ -267,7 +315,7 @@ index 3c2df18..e58e804 100644
  		else if (strcmp(argv[0], command_uptime) == 0)
  		{
  			uint64_t uptime = k_uptime_ticks();
-@@ -677,7 +904,8 @@ static void console_thread(void)
+@@ -677,7 +952,8 @@ static void console_thread(void)
  		else if (strcmp(argv[0], command_dfu) == 0)
  		{
  #if ADAFRUIT_BOOTLOADER
@@ -277,7 +325,7 @@ index 3c2df18..e58e804 100644
  #endif
  #if NRF5_BOOTLOADER
  			gpio_pin_configure(gpio_dev, 19, GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW);
-@@ -814,4 +1042,4 @@ static void console_thread(void)
+@@ -814,4 +1090,4 @@ static void console_thread(void)
  	}
  }
  

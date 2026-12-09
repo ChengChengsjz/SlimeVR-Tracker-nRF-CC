@@ -1,4 +1,6 @@
 ﻿param(
+    [string]$Board = 'promicro_uf2/nrf52840/stackedspi',   # 板级变体（默认堆叠 SPI）
+    [switch]$Red,      # 为 red 定制模组（标准 nRF52840+LSM6DSV+QMC6309）构建，产物带 -red 后缀
     [switch]$Pristine,
     [switch]$Daxiong   # 为 Daxiong NICE NANO 等带 SoftDevice 的板子构建（基址 0x26000，产物带 -daxiong 后缀）
 )
@@ -13,9 +15,9 @@ $CC         = Split-Path $PSScriptRoot -Parent
 $APP        = Join-Path $CC 'SlimeVR-Tracker-nRF'
 $PATCH_DIR  = Join-Path $CC 'patches\tracker'
 $OUT_DIR    = Join-Path $CC 'build'
-$WORK_DIR   = if ($Daxiong) { Join-Path $OUT_DIR '.work-daxiong' } else { Join-Path $OUT_DIR '.work' }
+$WORK_DIR   = if ($Daxiong) { Join-Path $OUT_DIR '.work-daxiong' } elseif ($Red) { Join-Path $OUT_DIR '.work-red' } else { Join-Path $OUT_DIR '.work' }
 $TOOLCHAIN  = 'C:\ncs\toolchains\c1a76fddb2'                    # NCS v3.1.1
-$BOARD      = 'promicro_uf2/nrf52840/stackedspi'
+$BOARD      = $Board
 
 $NRFUTIL = 'C:\Users\ChengCheng\AppData\Local\Programs\nrfconnect\resources\app.asar.unpacked\resources\nrfutil-sandboxes\8.1.1\93-series\0.1.2\bin\nrfutil.exe'
 if (-not (Test-Path $NRFUTIL)) {
@@ -34,12 +36,18 @@ New-Item -ItemType Directory -Force -Path $OUT_DIR, $WORK_DIR | Out-Null
 if ($LASTEXITCODE -ne 0) { throw '补丁应用失败，构建中止' }
 
 $westArgs = @('build', '--board', $BOARD, '--build-dir', $WORK_DIR)
-if ($Daxiong) { $westArgs += '-DOVERLAY_CONFIG=prj_sd.conf' }
 if ($Pristine) { $westArgs += '--pristine=always' }
 $westArgs += 'SlimeVR-Tracker-nRF'
 $westArgs += '--'
 $westArgs += "-DBOARD_ROOT=$APP"
 $westArgs += '-DCMAKE_EXPORT_COMPILE_COMMANDS=OFF'
+# overlay 可叠加：-Daxiong 决定基址布局，-Red 决定 UF2 family
+$overlays = @()
+if ($Daxiong) { $overlays += 'prj_sd.conf' }
+if ($Red)     { $overlays += 'prj_red.conf' }
+if ($overlays.Count -gt 0) {
+    $westArgs += ("-DOVERLAY_CONFIG=" + ($overlays -join ';'))
+}
 
 Write-Host "[build] source   = $APP"   -ForegroundColor Cyan
 Write-Host "[build] work dir = $WORK_DIR" -ForegroundColor DarkGray
@@ -56,12 +64,13 @@ if (-not (Test-Path $uf2)) { throw "没有找到构建产物: $uf2" }
 
 $stamp = (Get-Item $uf2).LastWriteTime.ToString('yyyyMMdd-HHmm')
 if ($Daxiong) { $named = Join-Path $OUT_DIR ("SlimeVR-Tracker-nRF_{0}-daxiong.uf2" -f $stamp) }
+elseif ($Red) { $named = Join-Path $OUT_DIR ("SlimeVR-Tracker-nRF_{0}-red.uf2" -f $stamp) }
 else { $named = Join-Path $OUT_DIR ("SlimeVR-Tracker-nRF_{0}.uf2" -f $stamp) }
 Copy-Item -LiteralPath $uf2 -Destination $named -Force
-$latestName = if ($Daxiong) { 'latest-daxiong.uf2' } else { 'latest.uf2' }
+$latestName = if ($Daxiong) { 'latest-daxiong.uf2' } elseif ($Red) { 'latest-red.uf2' } else { 'latest.uf2' }
 Copy-Item -LiteralPath $uf2 -Destination (Join-Path $OUT_DIR $latestName) -Force
 if (Test-Path $merged) {
-    $hexName = if ($Daxiong) { 'latest-daxiong.hex' } else { 'latest.hex' }
+    $hexName = if ($Daxiong) { 'latest-daxiong.hex' } elseif ($Red) { 'latest-red.hex' } else { 'latest.hex' }
 Copy-Item -LiteralPath $merged -Destination (Join-Path $OUT_DIR $hexName) -Force
 }
 $rev = (& git -C $APP log -1 --format='%h %ad %s' --date=short 2>$null)
