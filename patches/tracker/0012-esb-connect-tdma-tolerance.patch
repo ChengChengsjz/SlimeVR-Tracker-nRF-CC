@@ -127,7 +127,7 @@ index 25c7a74..1c0fd38 100644
 +
 +extern uint32_t connection_packet_counts[8];
 diff --git a/src/connection/esb.c b/src/connection/esb.c
-index d3aa9dc..fb04fec 100644
+index 5663bbe..4431ec1 100644
 --- a/src/connection/esb.c
 +++ b/src/connection/esb.c
 @@ -102,11 +102,28 @@ void found_dongle(uint64_t dongle_hwid, uint8_t channel, int32_t received_time)
@@ -193,7 +193,7 @@ index d3aa9dc..fb04fec 100644
  	LOG_INF("ESB state change: %d -> %d", old_state, state);
  }
  
-@@ -495,6 +518,10 @@ void esb_send_ping() {
+@@ -493,6 +516,10 @@ void esb_send_ping() {
  	esb_set_tracker_state(ping_request.return_state);
  }
  
@@ -204,10 +204,10 @@ index d3aa9dc..fb04fec 100644
  bool esb_ready(void) {
  	return esb_initialized && esb_get_tracker_state() == CONNECTED;
  }
-@@ -533,14 +560,21 @@ void connect_to_dongle() {
- 	clocks_start();
- 	if(esb_initialize(true, false) != 0)
+@@ -538,14 +565,21 @@ void connect_to_dongle() {
+ 		esb_set_tracker_state(FIND_DONGLE);
  		return;
+ 	}
 +	// During connect the tracker has no assigned window yet; a stale/misaligned
 +	// retained->tdma_window (or RTC drift) can gate the CONNECT request into the
 +	// wrong TDMA slot. Disable TDMA gating so the request fires on every loop tick.
@@ -228,7 +228,7 @@ index d3aa9dc..fb04fec 100644
  }
  
  bool should_raise_errors() {
-@@ -668,6 +702,7 @@ static void esb_thread(void)
+@@ -678,6 +712,7 @@ static void esb_thread(void)
  				clocks_allow_stopping(true);
  				if(tx_errors >= TX_ERROR_THRESHOLD)
  				{
@@ -237,10 +237,10 @@ index d3aa9dc..fb04fec 100644
  				}
  				else if (tx_errors < TX_ERROR_THRESHOLD && get_status(SYS_STATUS_CONNECTION_ERROR))
 diff --git a/src/connection/esb.h b/src/connection/esb.h
-index 8db6825..e28b0f2 100644
+index b780e90..177b09a 100644
 --- a/src/connection/esb.h
 +++ b/src/connection/esb.h
-@@ -150,4 +150,7 @@ bool esb_wait_state_change(enum esb_tracker_state from_state, uint32_t timeout_m
+@@ -151,4 +151,7 @@ bool esb_wait_state_change(enum esb_tracker_state from_state, uint32_t timeout_m
  #define ESB_CHANNELS 78, 76, 80, 82, 74, 72, 52, 50, 24, 48, 70, 68, 46, 44, 20, 54, 56, 28, 30, 6, 8, 10, 12, 14, 16, 18, 32, 34, 36, 38, 40, 42, 58, 60, 62, 64, 66
  
  #define ESB_SEARCH_TIMEOUT 30000

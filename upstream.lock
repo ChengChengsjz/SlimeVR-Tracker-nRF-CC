@@ -2,4 +2,4 @@
 # scripts/bootstrap.ps1 用它克隆/检出；scripts/update-official.ps1 默认用它。
 # 需要追上游最新时用 update-official.ps1 -Latest（补丁可能需要重新生成）。
 UPSTREAM_URL=https://github.com/SlimeVR/SlimeVR-Tracker-nRF.git
-UPSTREAM_COMMIT=db0cbf541e1da6ecb302ef77a8636ccde3cd48cf
+UPSTREAM_COMMIT=e36d131413def6d42c46c0ea07741aa754624167

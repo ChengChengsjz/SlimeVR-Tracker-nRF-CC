@@ -1,5 +1,5 @@
 diff --git a/src/console.c b/src/console.c
-index 3c2df18..7353c08 100644
+index 0242c63..6f3216f 100644
 --- a/src/console.c
 +++ b/src/console.c
 @@ -7,6 +7,18 @@
@@ -21,7 +21,7 @@ index 3c2df18..7353c08 100644
  
  #if CONFIG_USB_DEVICE_STACK
  #define USB DT_NODELABEL(usbd)
-@@ -23,9 +35,23 @@
+@@ -23,6 +35,9 @@
  #endif
  #include <zephyr/drivers/gpio.h>
  #include <zephyr/sys/base64.h>
@@ -30,6 +30,10 @@ index 3c2df18..7353c08 100644
 +#include <hal/nrf_ficr.h>
  
  #include <ctype.h>
+ 
+@@ -32,6 +47,16 @@
+ 
+ static bool console_running = false;
  
 +/* 探测前把传感器接口和 IMU 唤醒：固件省电时会挂起接口，
 + * 此时所有寄存器读都返回 0，会把"接口没醒"误判成"器件没应答"。 */
@@ -41,11 +45,10 @@ index 3c2df18..7353c08 100644
 +	k_msleep(8);
 +}
 +
-+
  LOG_MODULE_REGISTER(console, LOG_LEVEL_INF);
  
  static void console_thread(void);
-@@ -223,6 +249,11 @@ static void print_battery(void)
+@@ -237,6 +262,11 @@ static void print_battery(void)
  	}
  }
  
@@ -57,7 +60,7 @@ index 3c2df18..7353c08 100644
  static void print_info(void)
  {
  	print_board();
-@@ -537,6 +568,25 @@ static void console_thread(void)
+@@ -553,6 +583,25 @@ static void console_thread(void)
  
  	const char command_info[] = "info";
  	const char command_uptime[] = "uptime";
@@ -83,7 +86,7 @@ index 3c2df18..7353c08 100644
  	const char command_reboot[] = "reboot";
  	const char command_shutdown[] = "shutdown";
  	const char command_battery[] = "battery";
-@@ -601,6 +651,231 @@ static void console_thread(void)
+@@ -621,6 +670,231 @@ static void console_thread(void)
  		{
  			print_info();
  		}
@@ -315,7 +318,7 @@ index 3c2df18..7353c08 100644
  		else if (strcmp(argv[0], command_uptime) == 0)
  		{
  			uint64_t uptime = k_uptime_ticks();
-@@ -677,7 +952,8 @@ static void console_thread(void)
+@@ -701,7 +975,8 @@ static void console_thread(void)
  		else if (strcmp(argv[0], command_dfu) == 0)
  		{
  #if ADAFRUIT_BOOTLOADER
@@ -325,7 +328,7 @@ index 3c2df18..7353c08 100644
  #endif
  #if NRF5_BOOTLOADER
  			gpio_pin_configure(gpio_dev, 19, GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW);
-@@ -814,4 +1090,4 @@ static void console_thread(void)
+@@ -838,4 +1113,4 @@ static void console_thread(void)
  	}
  }
  
