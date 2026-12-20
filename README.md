@@ -42,3 +42,15 @@ E:\Project\SlimeVR\SlimeVR-nRF-Tool\SlimeVRTool.exe # 工具里选固件 → 刷
 ## 许可
 
 MIT，见 `SlimeVR-Tracker-nRF/LICENSE-MIT`。
+
+## 上游与相关仓库
+
+- **上游（本仓库是其 fork）**：[SlimeVR/SlimeVR-Tracker-nRF](https://github.com/SlimeVR/SlimeVR-Tracker-nRF)
+- **本仓库**：[ChengChengsjz/SlimeVR-Tracker-nRF-CC](https://github.com/ChengChengsjz/SlimeVR-Tracker-nRF-CC)
+- **接收器（dongle）固件**：[ChengChengsjz/SlimeVR-Tracker-nRF-Receiver-CC](https://github.com/ChengChengsjz/SlimeVR-Tracker-nRF-Receiver-CC)（fork 自官方接收器）
+- **刷写 / 调试工具**：[ChengChengsjz/SlimeVR-nRF-Tool](https://github.com/ChengChengsjz/SlimeVR-nRF-Tool)
+- **参考实现**：
+  - [jitingcn/SlimeVR-Tracker-nRF](https://github.com/jitingcn/SlimeVR-Tracker-nRF) —— EXT 连续预取、看门狗 UF2 回落方案的来源
+  - [SlimeVR/SlimeVR-Server](https://github.com/SlimeVR/SlimeVR-Server) —— HID / 协议对照
+
+`main` 是我们自己的提交；`upstream-snapshot` 分支保留上游快照，便于对照。
