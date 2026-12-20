@@ -65,3 +65,16 @@ index 8a0b437..f59a02f 100644
  }
  
  void qmc_mag_process(uint8_t *raw_m, float m[3])
+diff --git a/src/sensor/mag/QMC6309.h b/src/sensor/mag/QMC6309.h
+index 3dcd199..b985894 100644
+--- a/src/sensor/mag/QMC6309.h
++++ b/src/sensor/mag/QMC6309.h
+@@ -9,7 +9,7 @@ void qmc_shutdown(void);
+ int qmc_update_odr(float time, float *actual_time);
+ 
+ void qmc_mag_oneshot(void);
+-void qmc_mag_read(float m[3]);
++int qmc_mag_read(float m[3]);
+ 
+ void qmc_mag_process(uint8_t *raw_m, float m[3]);
+ 

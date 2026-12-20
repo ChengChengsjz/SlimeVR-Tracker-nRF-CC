@@ -1,0 +1,22 @@
+diff --git a/prj_red.conf b/prj_red.conf
+new file mode 100644
+index 0000000..267b195
+--- /dev/null
++++ b/prj_red.conf
+@@ -0,0 +1,4 @@
++# red 批次板：原厂 bootloader 用 family 0x239A00B3（不是标准 0xADA52840）。
++# 用错 family 时写入能成功，但板子起不来（表现为刷完 USB 上整个消失）。
++CONFIG_BUILD_OUTPUT_UF2=y
++CONFIG_BUILD_OUTPUT_UF2_FAMILY_ID="0x239A00B3"
+\ No newline at end of file
+diff --git a/prj_sd.conf b/prj_sd.conf
+new file mode 100644
+index 0000000..0890a33
+--- /dev/null
++++ b/prj_sd.conf
+@@ -0,0 +1,5 @@
++# 适配带 SoftDevice 的 UF2 bootloader（例如 Daxiong NICE NANO / S140 6.1.1）
++#
++# 这类 bootloader 把 SoftDevice 放在 0x1000..0x25FFF，应用必须从 0x26000 开始。
++# 我们的板子（NICENANO 无 SoftDevice）应用在 0x1000，两者不通用。
++CONFIG_FLASH_LOAD_OFFSET=0x26000

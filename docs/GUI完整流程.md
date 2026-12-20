@@ -6,19 +6,19 @@
 > 命令行的等效做法见 [编译与烧录指南.md](编译与烧录指南.md)；
 > 工具链路径与环境见 [编译环境.md](编译环境.md)；
 > 日常刷写建议直接用工具
-> [`SlimeVR-nRF-Tool\README.md`](file:///E:/Project/SlimeVR/SlimeVR-nRF-Tool/README.md)，
+> [SlimeVR-nRF-Tool](https://github.com/ChengChengsjz/SlimeVR-nRF-Tool)，
 > 比这里的手动拖拽更省事。
 
-> 全部截图来自 2026-12-05 01:5x 的实际操作，窗口 2560×1440、VS Code 最大化、Profile `SlimeVR-nRF`。
-> 环境：`E:\Project\SlimeVR\!Firmware\SlimeVR-Tracker-nRF-CC` · NCS v3.4.3 工具链 `PR-32277`。
+> 全部截图来自 2026-12-05 的实际操作（当时是旧的工作区布局与 NCS v3.4.x 工具链；仅截图位置参考）。
+> 当前仓库使用 **NCS v3.1.1**，板名、路径与产物以 [编译与烧录指南.md](编译与烧录指南.md) 和本文下方修订过的表格为准。
 
 ---
 
 ## 0. 前置
 
-- VS Code 打开 `SlimeVR-Firmware.code-workspace`
+- VS Code 打开本仓库（`SlimeVR-Tracker-nRF-CC.code-workspace`）
 - 左侧活动栏点 **nRF Connect** 图标（芯片图标，约在活动栏中间）
-- 工具链已安装（`C:\ncs\toolchains\5f5ef0cea0`）
+- 工具链已安装（`nrfutil toolchain-manager list` 查看；本项目用 **v3.1.1**）
 
 ---
 
@@ -43,9 +43,9 @@
 
 | 字段 | 值 |
 |---|---|
-| ① SDK | `nRF Connect SDK v3.4.x`（自动带出，不用改） |
-| ② Toolchain | `nRF Connect SDK Toolchain PR-32277`（自动带出） |
-| ③ **Board target** | **Tracker → `promicro_uf2/nrf52840/spi`**<br>**Dongle → `holyiot_21017/nrf52840`** |
+| ① SDK | `nRF Connect SDK v3.1.1` |
+| ② Toolchain | `nRF Connect SDK Toolchain v3.1.1` |
+| ③ **Board target** | **Tracker → `promicro_uf2/nrf52840/stackedspi`**<br>**Dongle → `promicro_uf2`**（其它 dongle 板型见接收器仓库 README） |
 
 切换板子：点右侧下拉箭头 → **直接键盘粘贴板名**（剪贴板 `Ctrl+V` 可绕开中文输入法）→ 回车。
 下拉列表按字母排序，用输入过滤比翻找快。
@@ -76,10 +76,7 @@
 
 产物：
 
-```
-E:\Project\SlimeVR\!Firmware\SlimeVR-Tracker-nRF-CC\!Firmware\SlimeVR-Tracker-nRF-CC\build\receiver\
-        tracker-nrf-receiver\zephyr\zephyr.hex      ← 689 KB
-```
+产物在你选的构建目录下的 `zephyr\zephyr.uf2`（本仓库脚本的产物是 `build\receiver.uf2`）。
 
 ---
 
@@ -90,16 +87,13 @@ E:\Project\SlimeVR\!Firmware\SlimeVR-Tracker-nRF-CC\!Firmware\SlimeVR-Tracker-nR
 成功判据：
 
 ```
-[01:58:15] build --build-dir .../build/tracker ... --board promicro_uf2/nrf52840/spi
+[01:58:15] build --build-dir ... --board promicro_uf2/nrf52840/stackedspi
 [01:59:38] Success.
 ```
 
 产物：
 
-```
-E:\Project\SlimeVR\!Firmware\SlimeVR-Tracker-nRF-CC\!Firmware\SlimeVR-Tracker-nRF-CC\build\tracker\
-        tracker-nrf\zephyr\zephyr.uf2               ← 845 KB
-```
+产物在你选的构建目录下的 `zephyr\zephyr.uf2`（本仓库脚本的产物是 `build\latest.uf2`）。
 
 选中构建配置后，左下方 **Actions** 区会出现：
 
@@ -117,7 +111,7 @@ E:\Project\SlimeVR\!Firmware\SlimeVR-Tracker-nRF-CC\!Firmware\SlimeVR-Tracker-nR
 ![烧录 UF2](<screenshots/flow-06-烧录UF2.png>)
 
 1. Tracker 进入 UF2 引导 → 资源管理器出现 **NICENANO (F:)** 盘
-2. 把 `build\tracker\tracker-nrf\zephyr\zephyr.uf2` 复制进去
+2. 把 `build\latest.uf2` 复制进去
 3. 设备自动重启，**盘符消失 = 刷写完成**
 
 也可以用任务：`Tasks: Run Task` → **SlimeVR: 刷入 Tracker (UF2 → NICENANO)**。
@@ -130,7 +124,7 @@ E:\Project\SlimeVR\!Firmware\SlimeVR-Tracker-nRF-CC\!Firmware\SlimeVR-Tracker-nR
 
 ```
 SlimeVR-Tracker-nRF ...
-Target: promicro_uf2/nrf52840/spi
+Target: promicro_uf2/nrf52840/stackedspi
 IMU: LSM6DSV          ← 关键：不能是 None
 Fusion: VQF
 ```

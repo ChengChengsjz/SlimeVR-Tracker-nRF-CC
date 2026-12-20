@@ -1,0 +1,3 @@
+# 补丁文件始终按 LF 检出。
+# Windows 上 core.autocrlf=true 时，.patch 会被转成 CRLF，git apply 会失败。
+*.patch text eol=lf

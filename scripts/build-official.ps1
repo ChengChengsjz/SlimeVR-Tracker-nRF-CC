@@ -2,7 +2,10 @@
     [string]$Board = 'promicro_uf2/nrf52840/stackedspi',   # 板级变体（默认堆叠 SPI）
     [switch]$Red,      # 为 red 定制模组（标准 nRF52840+LSM6DSV+QMC6309）构建，产物带 -red 后缀
     [switch]$Pristine,
-    [switch]$Daxiong   # 为 Daxiong NICE NANO 等带 SoftDevice 的板子构建（基址 0x26000，产物带 -daxiong 后缀）
+    [switch]$Daxiong,  # 为 Daxiong NICE NANO 等带 SoftDevice 的板子构建（基址 0x26000，产物带 -daxiong 后缀）
+    [string]$ToolchainPath = '',   # NCS 工具链目录（默认用 nrfutil toolchain-manager 的 v3.1.1）
+    [string]$NrfUtil = '',         # nrfutil.exe 路径（默认自动探测）
+    [string]$NcsVersion = ''       # NCS 版本（默认 v3.1.1，可用环境变量 SLIMEVR_NCS_VERSION 覆盖）
 )
 
 # 编译 SlimeVR Tracker（官方代码 + patches\tracker 补丁）
@@ -10,24 +13,25 @@
 #   build\.work\    west/CMake 的构建树（缓存、目标文件，体积大，不是固件）
 #   build\          只放最终产物：latest.uf2 / latest.hex / 带时间戳的 uf2 / build-info.txt
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '_common.ps1')
 
 $CC         = Split-Path $PSScriptRoot -Parent
 $APP        = Join-Path $CC 'SlimeVR-Tracker-nRF'
 $PATCH_DIR  = Join-Path $CC 'patches\tracker'
 $OUT_DIR    = Join-Path $CC 'build'
 $WORK_DIR   = if ($Daxiong) { Join-Path $OUT_DIR '.work-daxiong' } elseif ($Red) { Join-Path $OUT_DIR '.work-red' } else { Join-Path $OUT_DIR '.work' }
-$TOOLCHAIN  = 'C:\ncs\toolchains\c1a76fddb2'                    # NCS v3.1.1
 $BOARD      = $Board
 
-$NRFUTIL = 'C:\Users\ChengCheng\AppData\Local\Programs\nrfconnect\resources\app.asar.unpacked\resources\nrfutil-sandboxes\8.1.1\93-series\0.1.2\bin\nrfutil.exe'
-if (-not (Test-Path $NRFUTIL)) {
-    $hit = Get-ChildItem "$env:LOCALAPPDATA\Programs\nrfconnect" -Recurse -Filter nrfutil.exe -ErrorAction SilentlyContinue |
-           Select-Object -First 1
-    if (-not $hit) { throw "找不到 nrfutil.exe，请检查 nRF Connect for VS Code 安装" }
-    $NRFUTIL = $hit.FullName
+if (-not (Test-Path (Join-Path $CC '.west'))) {
+    throw "还没有 west 工作区（缺少 $CC\.west）。先运行 scripts\bootstrap.ps1"
+}
+if (-not (Test-Path $APP)) {
+    throw "找不到应用仓库: $APP。先运行 scripts\bootstrap.ps1"
 }
 
-if (-not (Test-Path $APP)) { throw "找不到应用仓库: $APP" }
+$NRFUTIL = Find-NrfUtil -Explicit $NrfUtil
+$LAUNCH  = Get-ToolchainLaunchArgs -ToolchainPath $ToolchainPath -NcsVersion $NcsVersion
+
 New-Item -ItemType Directory -Force -Path $OUT_DIR, $WORK_DIR | Out-Null
 
 # 构建前确保补丁已应用（无法应用时直接失败，避免静默产出未打补丁的固件）
@@ -54,7 +58,7 @@ Write-Host "[build] work dir = $WORK_DIR" -ForegroundColor DarkGray
 Write-Host "[build] artifacts= $OUT_DIR" -ForegroundColor Cyan
 Write-Host "[build] board    = $BOARD" -ForegroundColor Cyan
 
-& $NRFUTIL toolchain-manager launch --toolchain-path $TOOLCHAIN --chdir $CC -- west @westArgs
+& $NRFUTIL toolchain-manager launch @LAUNCH --chdir $CC -- west @westArgs
 if ($LASTEXITCODE -ne 0) { throw "build failed: $LASTEXITCODE" }
 
 # 把产物拷到 build 根目录，构建树留在 .work 下
@@ -71,7 +75,7 @@ $latestName = if ($Daxiong) { 'latest-daxiong.uf2' } elseif ($Red) { 'latest-red
 Copy-Item -LiteralPath $uf2 -Destination (Join-Path $OUT_DIR $latestName) -Force
 if (Test-Path $merged) {
     $hexName = if ($Daxiong) { 'latest-daxiong.hex' } elseif ($Red) { 'latest-red.hex' } else { 'latest.hex' }
-Copy-Item -LiteralPath $merged -Destination (Join-Path $OUT_DIR $hexName) -Force
+    Copy-Item -LiteralPath $merged -Destination (Join-Path $OUT_DIR $hexName) -Force
 }
 $rev = (& git -C $APP log -1 --format='%h %ad %s' --date=short 2>$null)
 $info = @(

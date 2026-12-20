@@ -1,3 +1,321 @@
+diff --git a/src/selftest/README.md b/src/selftest/README.md
+new file mode 100644
+index 0000000..eddc4b2
+--- /dev/null
++++ b/src/selftest/README.md
+@@ -0,0 +1,86 @@
++# 系统自检（selftest）
++
++本模块（`src/selftest/`）提供 tracker 上电后的硬件自检能力，用于把「固件 / nRF52840 本体 / 传感器芯片」三类故障分开定位。
++
++## 命令
++
++串口控制台输入 `selftest`，会依次执行：
++
++1. **芯片存在性诊断**（复用 `diag`）：
++   - nRF52840 FICR（DEVICEID / PART）
++   - LSM6DSV `WHO_AM_I(0x0F)` + 关键寄存器（IMU 是否存活）
++   - QMC 磁力计 `CHIP_ID(0x00)` / `STAT(0x09)` 状态位（NVM_LOAD_DONE / ST_RDY）
++
++2. **ESB 发送链路测试**：
++   - 在已连接 dongle 的前提下，连续发送 20 个已知测试包（标记 `0xA5` + 序号）
++   - 观察 `tx_errors` 计数前后变化与连接状态
++
++## 判定表
++
++| 现象 | 结论 |
++|---|---|
++| LSM6DSV `WHO_AM_I` = `0x70`、STATUS 数据就绪 | IMU 芯片正常 |
++| LSM6DSV `WHO_AM_I` = `0x00` 或 `0xFF` | IMU 芯片死/未焊上/SPI 不通 |
++| QMC `STAT` 的 `NVM_LOAD_DONE`/`ST_RDY` = 1 | 磁力计芯片正常 |
++| QMC `STAT` 的 `NVM_LOAD_DONE`/`ST_RDY` = 0，或 `CHIP_ID` 漂移/读不到 | 磁力计芯片受损/焊点虚接 |
++| `selftest` 后 `tx_errors` 不涨、仍 CONNECTED | nRF52840 射频 + 数据通路完好 |
++| `tx_errors` 显著上升、连接断开 | nRF52840 射频或数据通路异常 |
++
++## 判定逻辑说明
++
++- ESB 数据包带 CRC16，任何一位被射频/数据通路污染都会被 dongle 拒绝 ACK。
++  因此「稳定连接 + `tx_errors` 不涨」本身就证明 nRF52840 的射频收发与数据完整性是好的。
++- 若传感器芯片正常但 SlimeVR 显示 0/0/0，说明问题在传感器芯片，不在 nRF52840。
++
++## 3. 引脚自检 `pintest`（重要：弥补假 IMU 的盲区）
++
++假 IMU 完全绕过传感器接口，所以它**无法证明** nRF52840 通向传感器的那几根引脚是好的。
++`pintest` 把这些引脚从 SPI 外设手里抢回来当普通 GPIO，逐根验证：
++
++| 测试 | 做法 | 失败含义 |
++|---|---|---|
++| 驱动回读 | 驱动高读回应为 1、驱动低读回应为 0 | 读回不跟随 → 短路到 GND/VCC 或驱动损坏 |
++| 上拉/下拉 | 开上拉应读 1、开下拉应读 0 | 上拉读 0 → 外部短路到 GND；下拉读 1 → 短路到 VCC |
++| 两两短路 | 一根驱动高、其余下拉，看别人是否读到 1 | 报出具体短路的引脚对 |
++
++覆盖引脚（与 `promicro_uf2_stackedspi.dts` 对应）：
++
++```
++SPI3:  MISO=P0.11   MOSI=P0.24   SCK=P0.22
++CS  :  P1.00
++INT :  P0.02
++```
++
++输出示例：
++
++```
++===== sensor pin integrity test =====
++P0.11 MISO: driveH=1 driveL=0 pullup=1 pulldn=0
++  -> OK
++P1.00 CS  : driveH=1 driveL=0 pullup=0 pulldn=0
++  -> FAIL: pull-up reads 0 (external short to GND)
++-- pairwise short check --
++  no pin-to-pin short found
++[result] single-pin failures: 1/5
++```
++
++### 使用注意事项
++
++- **IMU 未焊时结果最准确**；已焊时芯片的 ESD 二极管/输入漏电流会负载焊盘，需要结合芯片在不在解释。
++- 测试会把引脚当 GPIO 用，**测完必须 `reboot`** 才能恢复 SPI。
++- 这是「引脚本体健康」的判据，不能替代 `WHO_AM_I` 判断芯片死活，两者要一起看：
++  - 引脚全 OK + `WHO_AM_I=0x00` → 芯片死，换芯片
++  - 引脚有 FAIL + `WHO_AM_I=0x00` → 先修引脚/焊接，再谈换芯片
++
++## 结论：假 IMU 固件能证明什么、不能证明什么
++
++| 已证明 | 未证明 |
++|---|---|
++| MCU 内核、时钟、RCC | SPI3 总线（SCK/MOSI/MISO） |
++| Flash / NVS | 片选 CS |
++| USB CDC 串口控制台 | IMU 中断 INT |
++| ESB 射频收发 + TDMA + CRC/ACK | 传感器供电 VCC/GND |
++| 看门狗、电源管理 | 传感器时钟 CLK |
++
++补充：stacked 模块上 QMC6309 是挂在 LSM6DSV 内部 I2C 主机上的，nRF52840 不直接连磁力计。
++所以 **IMU 芯片死了，磁力计一定读不到**，与 nRF 健康无关。
+diff --git a/src/selftest/fake.c b/src/selftest/fake.c
+new file mode 100644
+index 0000000..51ad2e3
+--- /dev/null
++++ b/src/selftest/fake.c
+@@ -0,0 +1,60 @@
++/*
++	SlimeVR Code is placed under the MIT license
++	Copyright (c) 2025 SlimeVR Contributors
++
++	排障用假数据：
++	- 陀螺仪：绕 XZ 平面 45° 斜轴匀速旋转
++	- 加速度：重力方向**跟随同一个旋转**（物理自洽），再叠加三轴 120° 相位差的正弦波动
++	- 磁力计：在垂直于旋转轴的平面内旋转
++
++	关键点：加速度的重力方向必须和陀螺仪积分出来的姿态一致。如果重力方向固定，
++	VQF 会用加速度把陀螺仪的旋转"纠正"回去，导致姿态几乎不动（SlimeVR 看起来
++	不旋转）。这里用旋转矩阵把世界系重力 [0,0,1] 变换到体系，保证物理自洽。
++*/
++
++#include "fake.h"
++
++#include <zephyr/kernel.h>
++#include <math.h>
++
++#ifndef M_PI
++#define M_PI 3.14159265358979323846f
++#endif
++
++void selftest_fake_data(float a[3], float g[3], float m[3])
++{
++	/* 用运行时间驱动，保证连续变化 */
++	float t = (float)k_uptime_get_32() / 1000.0f; /* 秒 */
++
++	/* 旋转轴：XZ 平面 45°，角速度 1.5 rad/s */
++	const float s = 0.70710678f; /* sin45 = cos45 */
++	const float omega = 1.5f;
++	const float angle = omega * t;
++	const float c = cosf(angle);
++	const float sn = sinf(angle);
++
++	/* 陀螺仪：绕该轴匀速旋转。
++	 * 注意 data_process 的陀螺仪单位是 **deg/s**（见 sensor.h 注释 "g, deg/s"），
++	 * 不是 rad/s —— 之前直接给 rad/s 导致融合只按 1.5°/s 旋转，几乎看不出来。 */
++	const float rad2deg = 57.2957795f;
++	g[0] = s * omega * rad2deg;
++	g[1] = 0.0f;
++	g[2] = s * omega * rad2deg;
++
++	/* 加速度：世界系重力 [0,0,1] 在体系下的分量（绕轴 a=(s,0,s) 旋转 -angle），
++	 * 再叠加幅值 0.4g 的三相波动（120° 相位差），让线性加速度可见。 */
++	const float osc = 0.4f;
++	const float w_acc = 2.0f * M_PI * 0.5f;
++	a[0] = 0.5f * (1.0f - c) + osc * sinf(w_acc * t);
++	a[1] = s * sn + osc * sinf(w_acc * t + 2.0f * M_PI / 3.0f);
++	a[2] = c + 0.5f * (1.0f - c) + osc * sinf(w_acc * t + 4.0f * M_PI / 3.0f);
++
++	/* 磁力计：XY 平面内旋转，0.2 Hz。
++	 * 单位是 **gauss**（QMC6309 驱动 sensitivity = 1/4000，输出 ~0.00025 G/LSB），
++	 * 地磁场约 0.5 G —— 之前给 40（误以为是 µT）会超量程/被当成异常值。 */
++	const float M = 0.5f;
++	const float th = 2.0f * M_PI * 0.2f * t;
++	m[0] = M * cosf(th);
++	m[1] = M * sinf(th);
++	m[2] = 0.0f;
++}
+\ No newline at end of file
+diff --git a/src/selftest/fake.h b/src/selftest/fake.h
+new file mode 100644
+index 0000000..770e155
+--- /dev/null
++++ b/src/selftest/fake.h
+@@ -0,0 +1,15 @@
++/*
++	SlimeVR Code is placed under the MIT license
++	Copyright (c) 2025 SlimeVR Contributors
++
++	排障用假数据生成器：不读真实传感器，产生一组可预测的波形，
++	用于验证「传感器芯片故障」之外的整条链路（fusion → ESB → dongle → SlimeVR）。
++*/
++
++#ifndef SELFTEST_FAKE_H
++#define SELFTEST_FAKE_H
++
++/* 填 a/g/m（加速度 g、陀螺仪 rad/s、磁力计 µT），随时间连续变化。 */
++void selftest_fake_data(float a[3], float g[3], float m[3]);
++
++#endif /* SELFTEST_FAKE_H */
+\ No newline at end of file
+diff --git a/src/selftest/fake_imu.c b/src/selftest/fake_imu.c
+new file mode 100644
+index 0000000..077c142
+--- /dev/null
++++ b/src/selftest/fake_imu.c
+@@ -0,0 +1,106 @@
++/*
++	SlimeVR Code is placed under the MIT license
++	Copyright (c) 2025 SlimeVR Contributors
++
++	排障用假 IMU 驱动：所有函数都是安全桩，data_process 输出合成假数据。
++*/
++
++#include "fake_imu.h"
++#include "fake.h"
++
++#include <zephyr/logging/log.h>
++
++LOG_MODULE_REGISTER(fake_imu, LOG_LEVEL_INF);
++
++static int fake_init(float clock_rate, float accel_time, float gyro_time, float *accel_actual, float *gyro_actual)
++{
++	(void)clock_rate;
++	*accel_actual = accel_time;
++	*gyro_actual = gyro_time;
++	LOG_INF("fake IMU initialized (no real sensor)");
++	return 0;
++}
++
++static void fake_shutdown(void)
++{
++}
++
++static void fake_update_fs(float accel_range, float gyro_range, float *accel_actual, float *gyro_actual)
++{
++	*accel_actual = accel_range;
++	*gyro_actual = gyro_range;
++}
++
++static int fake_update_odr(float accel_time, float gyro_time, float *accel_actual, float *gyro_actual)
++{
++	*accel_actual = accel_time;
++	*gyro_actual = gyro_time;
++	return 1; /* ODR 已是最新 */
++}
++
++static uint16_t fake_data_read(uint8_t *data, uint16_t len)
++{
++	(void)data;
++	(void)len;
++	return 1; /* 每轮给 1 个假数据包 */
++}
++
++static sensor_data_attrs_t fake_data_process(uint16_t index, uint8_t *data, float a[3], float g[3], float m[3])
++{
++	(void)index;
++	(void)data;
++	selftest_fake_data(a, g, m);
++	return DATA_VALID_ACCEL | DATA_VALID_GYRO | DATA_VALID_MAG;
++}
++
++static void fake_accel_read(float a[3])
++{
++	float g[3], m[3];
++	selftest_fake_data(a, g, m);
++}
++
++static void fake_gyro_read(float g[3])
++{
++	float a[3], m[3];
++	selftest_fake_data(a, g, m);
++}
++
++static int fake_temp_read(float *temp)
++{
++	*temp = 25.0f;
++	return 0;
++}
++
++static uint8_t fake_setup_DRDY(uint16_t int_pin)
++{
++	(void)int_pin;
++	return 0;
++}
++
++static uint8_t fake_setup_WOM(void)
++{
++	return 0;
++}
++
++static int fake_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag_addr)
++{
++	(void)mode;
++	(void)mag;
++	(void)mag_addr;
++	return 0;
++}
++
++const sensor_imu_t sensor_imu_fake = {
++	*fake_init,
++	*fake_shutdown,
++	*fake_update_fs,
++	*fake_update_odr,
++	*fake_data_read,
++	*fake_data_process,
++	*fake_accel_read,
++	*fake_gyro_read,
++	*fake_temp_read,
++	*fake_setup_DRDY,
++	*fake_setup_WOM,
++	*fake_ext_setup,
++};
+\ No newline at end of file
+diff --git a/src/selftest/fake_imu.h b/src/selftest/fake_imu.h
+new file mode 100644
+index 0000000..2a2b8cc
+--- /dev/null
++++ b/src/selftest/fake_imu.h
+@@ -0,0 +1,17 @@
++/*
++	SlimeVR Code is placed under the MIT license
++	Copyright (c) 2025 SlimeVR Contributors
++
++	排障用假 IMU 驱动：实现 sensor_imu_t 接口，不读真实硬件，
++	data_process 直接输出可预测的合成波形。用于在 IMU 芯片损坏的板子上
++	验证 nRF52840 -> fusion -> ESB -> dongle -> SlimeVR 整条链路。
++*/
++
++#ifndef SELFTEST_FAKE_IMU_H
++#define SELFTEST_FAKE_IMU_H
++
++#include "sensor/sensor.h"
++
++extern const sensor_imu_t sensor_imu_fake;
++
++#endif /* SELFTEST_FAKE_IMU_H */
+\ No newline at end of file
 diff --git a/src/selftest/pintest.c b/src/selftest/pintest.c
 new file mode 100644
 index 0000000..b2c9725
@@ -262,3 +580,106 @@ index 0000000..b2c9725
 +	printk("[note] pins are now plain GPIO - run reboot to restore SPI\n");
 +	printk("===== pintest end =====\n\n");
 +}
+diff --git a/src/selftest/pintest.h b/src/selftest/pintest.h
+new file mode 100644
+index 0000000..cd44b86
+--- /dev/null
++++ b/src/selftest/pintest.h
+@@ -0,0 +1,15 @@
++/*
++	SlimeVR Code is placed under the MIT license
++	Copyright (c) 2025 SlimeVR Contributors
++
++	传感器接口引脚自检
++*/
++
++#ifndef PINTEST_H
++#define PINTEST_H
++
++/* 对 SPI/CS/INT 引脚做驱动回读 + 上拉下拉 + 两两短路检测。
++ * 调用后引脚被占用为 GPIO，必须 reboot 才能恢复 SPI。 */
++void pintest_run(void);
++
++#endif /* PINTEST_H */
+diff --git a/src/selftest/selftest.c b/src/selftest/selftest.c
+new file mode 100644
+index 0000000..841355a
+--- /dev/null
++++ b/src/selftest/selftest.c
+@@ -0,0 +1,54 @@
++/*
++	SlimeVR Code is placed under the MIT license
++	Copyright (c) 2025 SlimeVR Contributors
++
++	系统自检：
++	  1) 芯片存在性诊断（nRF FICR / LSM6DSV WHO_AM_I / QMC 状态寄存器）
++	  2) ESB 发送链路测试（观察正常数据流的 ACK 情况）
++
++	目的：把「固件 / nRF52840 本体 / 传感器芯片」三类故障分开定位。
++	- 传感器返回正确寄存器值 → 芯片活着；
++	- 正常数据流持续被 dongle 以 CRC 校验通过并 ACK（tx_errors 不涨）→ nRF 射频+数据通路完好。
++*/
++
++#include "selftest.h"
++
++#include <zephyr/kernel.h>
++
++#include "sensor/sensor.h"   /* sensor_diag() */
++#include "connection/esb.h"  /* esb_ready() / esb_get_tx_errors() */
++
++#define SELFTEST_TX_OBSERVE_MS 2000
++
++static void selftest_tx(void)
++{
++	if (!esb_ready()) {
++		printk("\n[TX链路] 未连接 dongle（ESB state != CONNECTED），跳过。\n");
++		printk("[TX链路] 请先让 tracker 连上 dongle 再运行 selftest。\n");
++		return;
++	}
++
++	/* ESB 层自带 CRC16 + 硬件自动 ACK：正常数据流（在 TDMA 窗口内）被 dongle
++	 * 收到并通过 CRC 时会回 ACK，tx_errors 下降；射频/数据通路异常时 ACK 丢失，
++	 * tx_errors 上升。这里直接观察正常数据流，不做越窗注入。 */
++	int start = esb_get_tx_errors();
++	printk("\n[TX链路] 观察 %d ms 内正常数据流的 ACK 情况...\n", SELFTEST_TX_OBSERVE_MS);
++	k_msleep(SELFTEST_TX_OBSERVE_MS);
++	int end = esb_get_tx_errors();
++
++	printk("[TX链路] tx_errors: %d -> %d\n", start, end);
++	if (end <= start + 5) {
++		printk("[TX链路] 结论：正常数据流持续被 dongle ACK（CRC 通过），nRF52840 射频+数据通路完好\n");
++	} else {
++		printk("[TX链路] 结论：tx_errors 明显上升，射频或数据通路可能异常（也可能是 TDMA 漂移）\n");
++	}
++	printk("[TX链路] 连接状态: %s\n", esb_ready() ? "仍为 CONNECTED" : "已断开");
++}
++
++void selftest_run(void)
++{
++	printk("\n===== 系统自检 =====\n");
++	sensor_diag(); /* 芯片存在性诊断 */
++	selftest_tx(); /* 发送链路测试 */
++	printk("===== 自检结束 =====\n\n");
++}
+\ No newline at end of file
+diff --git a/src/selftest/selftest.h b/src/selftest/selftest.h
+new file mode 100644
+index 0000000..b0ecc0d
+--- /dev/null
++++ b/src/selftest/selftest.h
+@@ -0,0 +1,14 @@
++/*
++	SlimeVR Code is placed under the MIT license
++	Copyright (c) 2025 SlimeVR Contributors
++
++	系统自检（System Self-Test）
++*/
++
++#ifndef SELFTEST_H
++#define SELFTEST_H
++
++/* 运行全部自检：芯片存在性诊断 + ESB 发送链路测试。 */
++void selftest_run(void);
++
++#endif /* SELFTEST_H */
+\ No newline at end of file

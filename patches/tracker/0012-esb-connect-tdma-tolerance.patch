@@ -127,10 +127,56 @@ index 25c7a74..1c0fd38 100644
 +
 +extern uint32_t connection_packet_counts[8];
 diff --git a/src/connection/esb.c b/src/connection/esb.c
-index d3aa9dc..1d66df1 100644
+index d3aa9dc..fb04fec 100644
 --- a/src/connection/esb.c
 +++ b/src/connection/esb.c
-@@ -219,6 +219,7 @@ void event_handler(struct esb_evt const *event)
+@@ -102,11 +102,28 @@ void found_dongle(uint64_t dongle_hwid, uint8_t channel, int32_t received_time)
+ }
+ 
+ // TODO Split into multiple functions
++/* ---- ESB 事件埋点（诊断用）----------------------------------------
++ * 目的：判断 tracker 侧 ESB 的 TX 完成事件到底有没有触发。
++ * 现象是配对时 esb_write_payload 在 8 个包之后返回 -ENOMEM，
++ * 若 tx_success 恒为 0 而 dongle 确实收到了包，则说明发送完成中断没来。
++ * 控制台用 esbstat 查看，esbstat reset 清零。
++ */
++volatile uint32_t esb_dbg_tx_success;
++volatile uint32_t esb_dbg_tx_failed;
++volatile uint32_t esb_dbg_rx;
++volatile uint32_t esb_dbg_tx_rejected;   /* 主动丢弃/未接受 */
++volatile uint32_t esb_dbg_write_attempts;
++volatile uint32_t esb_dbg_write_enomem;
++volatile uint32_t esb_dbg_last_success_ms;
++volatile uint32_t esb_dbg_last_failed_ms;
++
+ void event_handler(struct esb_evt const *event)
+ {
+ 	switch (event->evt_id)
+ 	{
+ 	case ESB_EVENT_TX_SUCCESS:
++		esb_dbg_tx_success++;
++		esb_dbg_last_success_ms = k_uptime_get_32();
+ 		last_tx_success = k_uptime_get();
+ 		if (tx_errors > TX_ERROR_CLEAR_RATE)
+ 			tx_errors -= TX_ERROR_CLEAR_RATE;
+@@ -115,6 +132,8 @@ void event_handler(struct esb_evt const *event)
+ 		LOG_DBG("TX SUCCESS");
+ 		break;
+ 	case ESB_EVENT_TX_FAILED:
++		esb_dbg_tx_failed++;
++		esb_dbg_last_failed_ms = k_uptime_get_32();
+ 		last_tx_fail = k_uptime_get();
+ 		if (tx_errors < TX_ERROR_MAX)
+ 			tx_errors++;
+@@ -122,6 +141,7 @@ void event_handler(struct esb_evt const *event)
+ 		LOG_DBG("TX FAILED, last packet %d", last_packet_sequence);
+ 		break;
+ 	case ESB_EVENT_RX_RECEIVED:
++		esb_dbg_rx++;
+ 		LOG_DBG("RX");
+ 		int err = 0;
+ 		while (!err) // zero, rx success
+@@ -219,6 +239,7 @@ void event_handler(struct esb_evt const *event)
  						// int32_t roundtrip_time = time - packet_time;
  
  						tdma_update_timer_offset(diff);
@@ -138,7 +184,7 @@ index d3aa9dc..1d66df1 100644
  						// if(ABS(diff) != 0)
  						// 	LOG_WRN("Our: %d, packet: %d, dongle's: %d, diff: %d, roundtrip: %d (was slot %d), clock 0x%08x", time, packet_time, received_time, diff, roundtrip_time, tdma_get_slot(packet_time), nrf_clock_lf_src_get(NRF_CLOCK));
  						break;
-@@ -254,6 +255,8 @@ void esb_set_tracker_state(enum esb_tracker_state state) {
+@@ -254,6 +275,8 @@ void esb_set_tracker_state(enum esb_tracker_state state) {
  	enum esb_tracker_state old_state = esb_tracker_state;
  	esb_tracker_state_last_change = k_uptime_get_32();
  	esb_tracker_state = state;
@@ -147,7 +193,7 @@ index d3aa9dc..1d66df1 100644
  	LOG_INF("ESB state change: %d -> %d", old_state, state);
  }
  
-@@ -495,6 +498,10 @@ void esb_send_ping() {
+@@ -495,6 +518,10 @@ void esb_send_ping() {
  	esb_set_tracker_state(ping_request.return_state);
  }
  
@@ -158,7 +204,7 @@ index d3aa9dc..1d66df1 100644
  bool esb_ready(void) {
  	return esb_initialized && esb_get_tracker_state() == CONNECTED;
  }
-@@ -533,14 +540,21 @@ void connect_to_dongle() {
+@@ -533,14 +560,21 @@ void connect_to_dongle() {
  	clocks_start();
  	if(esb_initialize(true, false) != 0)
  		return;
@@ -182,7 +228,7 @@ index d3aa9dc..1d66df1 100644
  }
  
  bool should_raise_errors() {
-@@ -668,6 +682,7 @@ static void esb_thread(void)
+@@ -668,6 +702,7 @@ static void esb_thread(void)
  				clocks_allow_stopping(true);
  				if(tx_errors >= TX_ERROR_THRESHOLD)
  				{
